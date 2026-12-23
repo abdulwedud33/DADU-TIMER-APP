@@ -96,7 +96,6 @@ The app was first called DADU Timer. These identifiers keep the old name on purp
 | Identifier | Value |
 | --- | --- |
 | Android package | `com.abduyam.dadutimer` |
-| Expo project slug | `dadu-timer` |
 | Link scheme | `dadutimer://` |
 | Storage keys | `@dadu_timer/…` |
 
