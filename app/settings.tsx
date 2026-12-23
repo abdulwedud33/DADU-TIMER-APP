@@ -1,21 +1,18 @@
-import { Feather } from '@expo/vector-icons';
-import { NavigationBar } from 'expo-navigation-bar';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
   AppState,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand } from '../src/components/Brand';
 import { DurationPicker } from '../src/components/DurationPicker';
-import { Button, Choice, MonoSwitch } from '../src/components/ui';
+import { Button, Choice, MonoSwitch, Screen } from '../src/components/ui';
 import { COLORS, FONT_FAMILY } from '../src/constants/theme';
 import { useTimer } from '../src/context/TimerContext';
 import { triggerSelectionHaptic } from '../src/services/haptics';
@@ -83,26 +80,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <StatusBar style="light" hidden={false} />
-      {Platform.OS === 'android' ? <NavigationBar hidden={false} style="light" /> : null}
-
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-        >
-          <Feather name="chevron-left" size={24} color={COLORS.foreground} />
-        </Pressable>
-        <Text style={styles.headerTitle} allowFontScaling={false}>
-          Settings
-        </Text>
-        <View style={styles.headerSpacer} />
-      </View>
-
+    <Screen title="Settings">
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -275,42 +253,19 @@ export default function SettingsScreen() {
         <Text style={styles.footnote}>
           When the app is in the background or your device is locked, completion alerts are delivered through native system notifications.
         </Text>
+
+        <View style={styles.brand}>
+          <Brand width={96} />
+          <Text style={styles.version}>Version {Constants.expoConfig?.version}</Text>
+        </View>
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pressed: {
     backgroundColor: COLORS.surfacePressed,
-  },
-  headerTitle: {
-    color: COLORS.foreground,
-    fontFamily: FONT_FAMILY,
-    fontSize: 17,
-    fontWeight: '500',
-    letterSpacing: 0.4,
-  },
-  headerSpacer: {
-    width: 44,
   },
   content: {
     paddingHorizontal: 24,
@@ -412,6 +367,16 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: COLORS.faint,
+  },
+  brand: {
+    alignItems: 'center',
+    marginTop: 48,
+    gap: 16,
+  },
+  version: {
+    color: COLORS.muted,
+    fontFamily: FONT_FAMILY,
+    fontSize: 12,
   },
   footnote: {
     color: COLORS.muted,

@@ -15,7 +15,12 @@ import {
   triggerLightImpact,
   triggerMediumImpact,
 } from '../services/haptics';
-import { cancelAlerts, configureNotifications, scheduleAlerts } from '../services/notifications';
+import {
+  cancelAlerts,
+  configureNotifications,
+  dismissDeliveredAlerts,
+  scheduleAlerts,
+} from '../services/notifications';
 import { playCompletionSound, previewSound, stopSound } from '../services/sound';
 import {
   loadSettings,
@@ -38,8 +43,12 @@ import {
 import {
   buildAlerts,
   buildPhases,
+  clampEnd,
+  type ClockReading,
   countedMs,
+  detectClockShift,
   makeSpec,
+  msUntilNextSecond,
   type Phase,
   reconcile,
   resolveAlertSettings,
@@ -55,7 +64,6 @@ import {
 import { createId, useLibrary } from './LibraryContext';
 
 const KEEP_AWAKE_TAG = 'dadu-timer-active';
-const TICK_INTERVAL_MS = 100;
 /**
  * If a timer expired more than this threshold while backgrounded,
  * the native OS notification already alerted the user, so we transition
@@ -95,6 +103,11 @@ interface TimerContextValue {
 
 const TimerContext = createContext<TimerContextValue | null>(null);
 
+/** iOS reports "inactive" under Control Center or a call banner; the app is still in front. */
+function isInForeground(): boolean {
+  return AppState.currentState !== 'background';
+}
+
 export function TimerProvider({ children }: { children: React.ReactNode }) {
   const { isReady: libraryReady, recordHistory, recordRecent } = useLibrary();
   const [isHydrated, setIsHydrated] = useState(false);
@@ -107,18 +120,18 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
   const sessionIdRef = useRef<string | null>(null);
   const completedSessionIdRef = useRef<string | null>(null);
-  const settingsRef = useRef<TimerSettings>(settings);
-  const statusRef = useRef<TimerStatus>(status);
-  const endTimestampRef = useRef<number | null>(endTimestampMs);
-  const configuredDurationRef = useRef<TimerDuration>(configuredDuration);
+  const settingsRef = useRef<TimerSettings>(DEFAULT_SETTINGS);
+  const statusRef = useRef<TimerStatus>('idle');
+  const endTimestampRef = useRef<number | null>(null);
+  const configuredDurationRef = useRef<TimerDuration>(DEFAULT_DURATION);
   const runRef = useRef<ActiveRun | null>(null);
   /** Exact time left while paused; the state copy only changes once per second. */
   const pausedMsRef = useRef(0);
 
-  settingsRef.current = settings;
-  statusRef.current = status;
-  endTimestampRef.current = endTimestampMs;
-  configuredDurationRef.current = configuredDuration;
+  /** When the app last came to the front. Anything that ended before then already rang. */
+  const activeSinceRef = useRef(0);
+  /** Last reading of both clocks while the app stayed open; null after any interruption. */
+  const lastClockRef = useRef<ClockReading | null>(null);
 
   const persistState = useCallback((next: Omit<PersistedTimerState, 'run'>) => {
     void saveTimerState({ ...next, run: runRef.current });
@@ -127,6 +140,15 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const updateRun = useCallback((next: ActiveRun | null) => {
     runRef.current = next;
     setRun(next);
+  }, []);
+
+  /** True if the app was in front when a countdown hit zero, so it should ring itself. */
+  const shouldRingInApp = useCallback((endedAtMs: number) => {
+    return (
+      isInForeground() &&
+      activeSinceRef.current <= endedAtMs &&
+      Date.now() - endedAtMs <= BACKGROUND_ALERT_GRACE_MS
+    );
   }, []);
 
   /** Re-renders only when the visible second changes, to save battery. */
@@ -210,20 +232,16 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         sessionId,
       });
 
-      const elapsedSinceExpiry = expiredAtMs ? Date.now() - expiredAtMs : 0;
-      const shouldPlayInAppAlerts =
-        AppState.currentState === 'active' && elapsedSinceExpiry <= BACKGROUND_ALERT_GRACE_MS;
-
       // In the background, leave the system alert alone: it is what the user will hear
-      if (AppState.currentState === 'active') cancelAlerts();
+      if (isInForeground()) cancelAlerts();
 
-      if (shouldPlayInAppAlerts) {
+      if (shouldRingInApp(expiredAtMs ?? Date.now())) {
         const alerts = resolveAlertSettings(runRef.current?.spec ?? null, settingsRef.current);
         if (alerts.soundId) void playCompletionSound(alerts.soundId);
         if (alerts.vibrate) triggerCompletionVibration();
       }
     },
-    [persistState, recordCompleted],
+    [persistState, recordCompleted, shouldRingInApp],
   );
 
   /** Handles a countdown reaching zero: next repetition or break, or completion. */
@@ -253,15 +271,13 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         sessionId: sessionIdRef.current,
       });
 
-      const justEnded =
-        next.lastPhaseEndMs !== null && now - next.lastPhaseEndMs <= BACKGROUND_ALERT_GRACE_MS;
-      if (justEnded && AppState.currentState === 'active') {
+      if (next.lastPhaseEndMs !== null && shouldRingInApp(next.lastPhaseEndMs)) {
         const alerts = resolveAlertSettings(active.spec, settingsRef.current);
         if (alerts.soundId) void previewSound(alerts.soundId);
         if (alerts.vibrate) triggerCompletionVibration();
       }
     },
-    [handleCompletion, persistState, updateRun],
+    [handleCompletion, persistState, shouldRingInApp, updateRun],
   );
 
   // Configure notifications & hydrate persisted settings and timer state on mount
@@ -269,6 +285,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     // Presets and history load first, so a session that finished meanwhile can be recorded
     if (!libraryReady) return;
     configureNotifications();
+    dismissDeliveredAlerts();
+    activeSinceRef.current = Date.now();
     let mounted = true;
 
     async function hydrate() {
@@ -307,7 +325,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         const next = reconcile(
           buildPhases(restored.spec),
           restored.phaseIndex,
-          loadedState.endTimestampMs,
+          clampEnd(loadedState.endTimestampMs, buildPhases(restored.spec)[restored.phaseIndex], now),
           now,
         );
         if (next.completedAtMs === null) {
@@ -366,53 +384,85 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [libraryReady, recordCompleted, scheduleRunAlerts, updateRun]);
 
-  // Timestamp-driven countdown sync loop (never decrements a JS counter)
-  useEffect(() => {
-    if (status !== 'running' || endTimestampMs === null) {
-      return;
+  /** Moves the end time, for example after the phone's clock was changed. */
+  const moveEnd = useCallback(
+    (nextEnd: number) => {
+      endTimestampRef.current = nextEnd;
+      setEndTimestampMs(nextEnd);
+      scheduleRunAlerts(nextEnd);
+      persistState({
+        configuredDuration: configuredDurationRef.current,
+        status: 'running',
+        endTimestampMs: nextEnd,
+        remainingMsOnPause: 0,
+        sessionId: sessionIdRef.current,
+      });
+    },
+    [persistState, scheduleRunAlerts],
+  );
+
+  /**
+   * Compares the end time with the clock; never decrements a counter. Returns the
+   * time left, or null if nothing is counting down any more.
+   */
+  const syncCountdown = useCallback((): number | null => {
+    const target = endTimestampRef.current;
+    if (target === null || statusRef.current !== 'running') return null;
+
+    const clock: ClockReading = { wallMs: Date.now(), steadyMs: performance.now() };
+    const shift = lastClockRef.current ? detectClockShift(lastClockRef.current, clock) : 0;
+    lastClockRef.current = isInForeground() ? clock : null;
+
+    const active = runRef.current;
+    const phaseNow = active ? buildPhases(active.spec)[active.phaseIndex] : undefined;
+    const end = clampEnd(target + shift, phaseNow, clock.wallMs);
+    if (end !== target) moveEnd(end);
+
+    const remaining = calculateRemainingMs(end, clock.wallMs);
+    if (remaining <= 0) {
+      handlePhaseEnd(end);
+      return null;
     }
+    showRemaining(remaining);
+    return remaining;
+  }, [handlePhaseEnd, moveEnd, showRemaining]);
 
-    const syncRemaining = () => {
-      const target = endTimestampRef.current;
-      if (target === null || statusRef.current !== 'running') return;
+  // Wakes once per second, just after the displayed second changes
+  useEffect(() => {
+    if (status !== 'running' || endTimestampMs === null) return;
 
-      const remaining = calculateRemainingMs(target, Date.now());
-      if (remaining <= 0) {
-        handlePhaseEnd(target);
-      } else {
-        showRemaining(remaining);
-      }
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
+      const remaining = syncCountdown();
+      if (remaining !== null) timeoutId = setTimeout(tick, msUntilNextSecond(remaining));
     };
-
-    syncRemaining();
-    const intervalId = setInterval(syncRemaining, TICK_INTERVAL_MS);
+    lastClockRef.current = null;
+    tick();
 
     return () => {
-      clearInterval(intervalId);
+      if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [status, endTimestampMs, handlePhaseEnd, showRemaining]);
+  }, [status, endTimestampMs, syncCountdown]);
 
-  // Foreground / background AppState reconciliation
+  // Foreground / background reconciliation
   useEffect(() => {
-    const handleAppStateChange = (nextState: AppStateStatus) => {
-      if (nextState === 'active' && statusRef.current === 'running') {
-        const target = endTimestampRef.current;
-        if (target !== null) {
-          const remaining = calculateRemainingMs(target, Date.now());
-          if (remaining <= 0) {
-            handlePhaseEnd(target);
-          } else {
-            showRemaining(remaining);
-          }
-        }
+    let wasBackground = false;
+    const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      // The clocks drift apart while the phone sleeps, so start comparing afresh
+      lastClockRef.current = null;
+      if (nextState === 'background') {
+        wasBackground = true;
+      } else if (nextState === 'active') {
+        if (wasBackground) activeSinceRef.current = Date.now();
+        wasBackground = false;
+        dismissDeliveredAlerts();
+        syncCountdown();
       }
-    };
-
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    });
     return () => {
       subscription.remove();
     };
-  }, [handlePhaseEnd, showRemaining]);
+  }, [syncCountdown]);
 
   // Keep screen awake strictly while counting down and enabled in settings
   useEffect(() => {
@@ -430,28 +480,9 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [status, settings.keepScreenAwake]);
 
-  const adjustField = useCallback(
-    (field: DurationField, delta: number) => {
-      setConfiguredDuration((prev) => {
-        const next = adjustDurationField(prev, field, delta);
-        if (statusRef.current === 'idle') {
-          setRemainingMs(durationToMs(next));
-          persistState({
-            configuredDuration: next,
-            status: 'idle',
-            endTimestampMs: null,
-            remainingMsOnPause: 0,
-            sessionId: null,
-          });
-        }
-        return next;
-      });
-    },
-    [persistState],
-  );
-
   const applyDuration = useCallback(
     (next: TimerDuration) => {
+      configuredDurationRef.current = next;
       setConfiguredDuration(next);
       if (statusRef.current === 'idle') {
         setRemainingMs(durationToMs(next));
@@ -465,6 +496,12 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [persistState],
+  );
+
+  const adjustField = useCallback(
+    (field: DurationField, delta: number) =>
+      applyDuration(adjustDurationField(configuredDurationRef.current, field, delta)),
+    [applyDuration],
   );
 
   const applyPresetMinutes = useCallback(

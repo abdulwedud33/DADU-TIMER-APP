@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   BackHandler,
@@ -45,93 +45,32 @@ export default function CountdownScreen() {
   } = useTimer();
   const { autoHideControls } = settings;
 
-  const [controlsVisible, setControlsVisible] = useState(false);
+  /** Whether the user has the controls showing while the countdown runs. */
+  const [revealed, setRevealed] = useState(!autoHideControls);
   const [confirmResetVisible, setConfirmResetVisible] = useState(false);
   const [footerHeight, setFooterHeight] = useState(0);
 
-  const controlsOpacity = useRef(new Animated.Value(0)).current;
-  const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [controlsOpacity] = useState(() => new Animated.Value(0));
 
   const isRunning = status === 'running';
   const isPaused = status === 'paused';
   const isCompleted = status === 'completed';
+  const controlsVisible = isPaused || (isRunning && revealed);
 
-  const clearHideTimer = useCallback(() => {
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-      hideTimeoutRef.current = null;
-    }
-  }, []);
-
-  const hideControls = useCallback(() => {
-    clearHideTimer();
-    setConfirmResetVisible(false);
+  useEffect(() => {
     Animated.timing(controlsOpacity, {
-      toValue: 0,
-      duration: 220,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        setControlsVisible(false);
-      }
-    });
-  }, [clearHideTimer, controlsOpacity]);
+      toValue: controlsVisible ? 1 : 0,
+      duration: 200,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [controlsOpacity, controlsVisible]);
 
-  const scheduleAutoHide = useCallback(() => {
-    clearHideTimer();
-    if (!autoHideControls) return;
-    hideTimeoutRef.current = setTimeout(() => {
-      hideControls();
-    }, CONTROLS_AUTO_HIDE_MS);
-  }, [autoHideControls, clearHideTimer, hideControls]);
-
-  const showControls = useCallback(
-    (autoHide: boolean) => {
-      clearHideTimer();
-      setControlsVisible(true);
-      Animated.timing(controlsOpacity, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
-      if (autoHide) {
-        scheduleAutoHide();
-      }
-    },
-    [clearHideTimer, controlsOpacity, scheduleAutoHide],
-  );
-
-  // Sync control visibility cleanly with timer state transitions
+  // Keep the running countdown pure and distraction-free, unless the user wants controls to stay
   useEffect(() => {
-    if (isPaused) {
-      showControls(false);
-    } else if (isRunning) {
-      // Keep running countdown pure and distraction-free, unless the user wants controls to stay
-      if (autoHideControls) hideControls();
-      else showControls(false);
-    } else if (isCompleted) {
-      clearHideTimer();
-      setConfirmResetVisible(false);
-      setControlsVisible(false);
-      controlsOpacity.setValue(0);
-    }
-  }, [
-    isPaused,
-    isRunning,
-    isCompleted,
-    autoHideControls,
-    showControls,
-    hideControls,
-    clearHideTimer,
-    controlsOpacity,
-  ]);
-
-  // Cleanup auto-hide timer on unmount
-  useEffect(() => {
-    return () => {
-      clearHideTimer();
-    };
-  }, [clearHideTimer]);
+    if (!isRunning || !revealed || !autoHideControls || confirmResetVisible) return;
+    const timeoutId = setTimeout(() => setRevealed(false), CONTROLS_AUTO_HIDE_MS);
+    return () => clearTimeout(timeoutId);
+  }, [autoHideControls, confirmResetVisible, isRunning, revealed]);
 
   // If timer returns to idle externally, navigate back to setup
   useFocusEffect(
@@ -143,23 +82,20 @@ export default function CountdownScreen() {
   );
 
   const handleBackToSetup = useCallback(() => {
-    clearHideTimer();
-    setConfirmResetVisible(false);
     // Going idle navigates back, see above
     returnToSetup();
-  }, [clearHideTimer, returnToSetup]);
+  }, [returnToSetup]);
 
   // Android hardware back button handling
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (confirmResetVisible) {
         setConfirmResetVisible(false);
-        if (isRunning) scheduleAutoHide();
         return true;
       }
       if (isRunning && !controlsVisible) {
         // First back press during fullscreen countdown reveals controls instead of abruptly exiting
-        showControls(true);
+        setRevealed(true);
         return true;
       }
       handleBackToSetup();
@@ -171,8 +107,6 @@ export default function CountdownScreen() {
     confirmResetVisible,
     isRunning,
     controlsVisible,
-    scheduleAutoHide,
-    showControls,
     handleBackToSetup,
   ]);
 
@@ -185,39 +119,29 @@ export default function CountdownScreen() {
 
     if (confirmResetVisible) {
       setConfirmResetVisible(false);
-      if (isRunning) scheduleAutoHide();
       return;
     }
 
-    if (isRunning) {
-      if (controlsVisible) {
-        hideControls();
-      } else {
-        showControls(true);
-      }
-    }
+    if (isRunning) setRevealed(!revealed);
   };
 
   const handlePauseOrResume = () => {
     if (isRunning) {
       pauseTimer();
     } else if (isPaused) {
+      setRevealed(!autoHideControls);
       resumeTimer();
     }
   };
 
   const handleResetTap = () => {
     triggerSelectionHaptic();
-    clearHideTimer();
     setConfirmResetVisible(true);
   };
 
   const handleCancelReset = () => {
     triggerSelectionHaptic();
     setConfirmResetVisible(false);
-    if (isRunning) {
-      scheduleAutoHide();
-    }
   };
 
   const handleConfirmReset = () => {
@@ -226,7 +150,15 @@ export default function CountdownScreen() {
   };
 
   const handleRestart = () => {
+    setConfirmResetVisible(false);
+    setRevealed(!autoHideControls);
     restartTimer();
+  };
+
+  const handleStartPaired = () => {
+    setConfirmResetVisible(false);
+    setRevealed(!autoHideControls);
+    startPaired();
   };
 
   const spec = run?.spec ?? null;
@@ -236,7 +168,7 @@ export default function CountdownScreen() {
   const progress = rounds > 1 && phase ? `${phase.round} / ${rounds}` : null;
   const title = isBreak
     ? 'BREAK'
-    : controlsVisible || isPaused
+    : controlsVisible
       ? (spec?.name ?? (spec?.kind === 'focus' ? 'Focus' : null))
       : null;
   const pairLabel = spec?.pairMs
@@ -312,9 +244,11 @@ export default function CountdownScreen() {
       ) : null}
 
       {/* Running / Paused overlay controls (never shift or obstruct numbers) */}
-      {(controlsVisible || isPaused) && !isCompleted && !confirmResetVisible ? (
+      {(isRunning || isPaused) && !confirmResetVisible ? (
         <Animated.View
-          pointerEvents={controlsVisible || isPaused ? 'box-none' : 'none'}
+          pointerEvents={controlsVisible ? 'box-none' : 'none'}
+          accessibilityElementsHidden={!controlsVisible}
+          importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
           style={[
             styles.controlsBar,
             {
@@ -420,7 +354,7 @@ export default function CountdownScreen() {
 
           {pairLabel ? (
             <View style={styles.pairButton}>
-              <Button label={pairLabel} variant="outline" onPress={startPaired} />
+              <Button label={pairLabel} variant="outline" onPress={handleStartPaired} />
             </View>
           ) : null}
 

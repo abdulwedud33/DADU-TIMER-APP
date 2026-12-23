@@ -1,0 +1,48 @@
+# Phone test checklist
+
+These can't be checked in a browser. Install the preview APK and note the phone model and Android version. Ideally, test one Pixel or Samsung and one Xiaomi, Oppo, Tecno or Infinix, since those brands limit background apps the most.
+
+## Alerts
+
+- [ ] First start asks for notification permission
+- [ ] 1-minute timer, phone locked: rings and vibrates on time
+- [ ] 30-minute timer, phone locked and left alone: rings on time
+- [ ] 1-minute timer, another app open: notification appears
+- [ ] 1-minute timer, app swiped away from recents: still rings
+- [ ] 2-round repeat with a break, phone locked: rings after every interval
+- [ ] Timer paused, phone locked past the original end: stays silent
+- [ ] App open at zero: rings once, not twice
+- [ ] Opening the app clears the finished alert
+- [ ] Phone restarted during a 10-minute timer: rings, and the app shows the right state
+- [ ] Notifications denied: the app still works, and Settings explains the problem
+
+## Sound and vibration
+
+- [ ] All six sounds are pleasant and similar in volume
+- [ ] Sound off: silent in the app and while locked
+- [ ] Vibration off: no vibration in the app or while locked
+- [ ] A preset's own sound plays, both in the app and while locked
+
+## Home screen
+
+- [ ] App name reads ZERO under the icon and in the phone's app settings
+- [ ] Icon looks right, including with themed icons turned on
+- [ ] The ZERO wordmark shows complete on launch, then moves into the app with no white flash
+- [ ] Long-press shortcuts start the last timer and a preset
+- [ ] The same shortcuts work with the app closed and already open
+- [ ] Widget shows the last timer, and a tap starts it
+- [ ] Neither one replaces a timer that is already running
+
+## Screen
+
+- [ ] System bars hide during the countdown and return with the controls
+- [ ] Nothing is hidden behind the camera cutout
+- [ ] Back button: shows controls first, then returns to setup
+- [ ] Screen stays on when the setting is on, and sleeps when it is off
+- [ ] Largest system font size: every screen is still usable
+- [ ] TalkBack can set, start, pause and reset a timer
+- [ ] Scrolling over − and + in a form changes nothing
+
+## Battery
+
+- [ ] A 1-hour countdown with the screen on causes no unusual heat or drain

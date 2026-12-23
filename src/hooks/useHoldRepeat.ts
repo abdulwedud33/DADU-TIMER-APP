@@ -6,7 +6,7 @@ const HOLD_REPEAT_MS = 85;
 
 /**
  * Press handlers for − / + buttons: one step per tap, repeating while held.
- * Screen readers only send onPress, without onPressIn, so that steps too.
+ * A tap counts on release, so starting a scroll on a button changes nothing.
  */
 export function useHoldRepeat(
   onStep: (delta: number) => void,
@@ -15,7 +15,7 @@ export function useHoldRepeat(
   const latestRef = useRef({ onStep, canStep });
   const delayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const steppedRef = useRef(false);
+  const repeatedRef = useRef(false);
 
   useEffect(() => {
     latestRef.current = { onStep, canStep };
@@ -46,16 +46,17 @@ export function useHoldRepeat(
     (delta: number) => ({
       onPressIn: () => {
         stop();
-        steppedRef.current = true;
-        step(delta);
+        repeatedRef.current = false;
         delayRef.current = setTimeout(() => {
+          repeatedRef.current = true;
+          step(delta);
           repeatRef.current = setInterval(() => step(delta), HOLD_REPEAT_MS);
         }, HOLD_DELAY_MS);
       },
       onPressOut: stop,
       onPress: () => {
-        if (!steppedRef.current) step(delta);
-        steppedRef.current = false;
+        if (!repeatedRef.current) step(delta);
+        repeatedRef.current = false;
       },
     }),
     [step, stop],
