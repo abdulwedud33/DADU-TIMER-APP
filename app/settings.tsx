@@ -2,26 +2,66 @@ import { Feather } from '@expo/vector-icons';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AppState,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { DurationPicker } from '../src/components/DurationPicker';
+import { Button, Choice, MonoSwitch } from '../src/components/ui';
 import { COLORS, FONT_FAMILY } from '../src/constants/theme';
 import { useTimer } from '../src/context/TimerContext';
 import { triggerSelectionHaptic } from '../src/services/haptics';
+import { getNotificationsAllowed } from '../src/services/notifications';
 import { stopSound } from '../src/services/sound';
-import { SOUND_OPTIONS, type SoundId } from '../src/types/timer';
+import { type DigitSize, type DigitSpacing, SOUND_OPTIONS, type SoundId } from '../src/types/timer';
+import { durationToMs } from '../src/utils/time';
+
+const SIZE_OPTIONS: readonly { value: DigitSize; label: string }[] = [
+  { value: 'small', label: 'Small' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'large', label: 'Large' },
+];
+
+const SPACING_OPTIONS: readonly { value: DigitSpacing; label: string }[] = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'wide', label: 'Wide' },
+];
+
+const OPENING_OPTIONS = [
+  { value: 'last', label: 'Last used' },
+  { value: 'fixed', label: 'Always the same' },
+] as const;
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { settings, updateSettings, selectSound } = useTimer();
+  const { settings, updateSettings, selectSound, configuredDuration, setConfiguredMs } = useTimer();
+  const [alertsBlocked, setAlertsBlocked] = useState(false);
+
+  // Checked again on return, in case the user just changed it in the system settings
+  useEffect(() => {
+    const check = () =>
+      void getNotificationsAllowed().then((allowed) => setAlertsBlocked(allowed === false));
+    check();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const setDefaultDuration = (durationMs: number | null) => {
+    if (durationMs !== null && durationMs < 1000) return;
+    updateSettings({ defaultDurationMs: durationMs });
+    if (durationMs !== null) setConfiguredMs(durationMs);
+  };
 
   useEffect(() => {
     return () => {
@@ -29,7 +69,7 @@ export default function SettingsScreen() {
     };
   }, []);
 
-  const handleToggle = (key: 'soundEnabled' | 'vibrationEnabled' | 'keepScreenAwake', value: boolean) => {
+  const handleToggle = (key: 'soundEnabled' | 'vibrationEnabled' | 'keepScreenAwake' | 'autoHideControls', value: boolean) => {
     triggerSelectionHaptic();
     if (key === 'soundEnabled' && !value) {
       stopSound();
@@ -67,19 +107,30 @@ export default function SettingsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {alertsBlocked ? (
+          <View style={styles.warning}>
+            <Text style={styles.rowLabel}>Notifications are off</Text>
+            <Text style={styles.rowHint}>
+              Your timer can&apos;t ring while the phone is locked or another app is open.
+            </Text>
+            <Button
+              label="Open system settings"
+              variant="outline"
+              onPress={() => void Linking.openSettings()}
+            />
+          </View>
+        ) : null}
+
         {/* Completion Sound */}
         <View style={styles.row}>
           <View style={styles.rowText}>
             <Text style={styles.rowLabel}>Completion Sound</Text>
             <Text style={styles.rowHint}>Play a gentle tone when time is up</Text>
           </View>
-          <Switch
+          <MonoSwitch
+            label="Completion Sound"
             value={settings.soundEnabled}
-            onValueChange={(v) => handleToggle('soundEnabled', v)}
-            trackColor={{ false: COLORS.faint, true: COLORS.foreground }}
-            thumbColor={settings.soundEnabled ? COLORS.background : COLORS.muted}
-            ios_backgroundColor={COLORS.faint}
-            accessibilityLabel="Completion Sound"
+            onChange={(v) => handleToggle('soundEnabled', v)}
           />
         </View>
 
@@ -135,13 +186,10 @@ export default function SettingsScreen() {
             <Text style={styles.rowLabel}>Vibration</Text>
             <Text style={styles.rowHint}>Vibrate when the countdown finishes</Text>
           </View>
-          <Switch
+          <MonoSwitch
+            label="Vibration"
             value={settings.vibrationEnabled}
-            onValueChange={(v) => handleToggle('vibrationEnabled', v)}
-            trackColor={{ false: COLORS.faint, true: COLORS.foreground }}
-            thumbColor={settings.vibrationEnabled ? COLORS.background : COLORS.muted}
-            ios_backgroundColor={COLORS.faint}
-            accessibilityLabel="Vibration"
+            onChange={(v) => handleToggle('vibrationEnabled', v)}
           />
         </View>
 
@@ -153,15 +201,76 @@ export default function SettingsScreen() {
             <Text style={styles.rowLabel}>Keep Screen Awake</Text>
             <Text style={styles.rowHint}>Prevent sleep while countdown is running</Text>
           </View>
-          <Switch
+          <MonoSwitch
+            label="Keep Screen Awake"
             value={settings.keepScreenAwake}
-            onValueChange={(v) => handleToggle('keepScreenAwake', v)}
-            trackColor={{ false: COLORS.faint, true: COLORS.foreground }}
-            thumbColor={settings.keepScreenAwake ? COLORS.background : COLORS.muted}
-            ios_backgroundColor={COLORS.faint}
-            accessibilityLabel="Keep Screen Awake"
+            onChange={(v) => handleToggle('keepScreenAwake', v)}
           />
         </View>
+
+        <View style={styles.divider} />
+
+        {/* Auto-hide controls */}
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>Hide Controls</Text>
+            <Text style={styles.rowHint}>Show only the numbers after a few seconds</Text>
+          </View>
+          <MonoSwitch
+            label="Hide Controls"
+            value={settings.autoHideControls}
+            onChange={(v) => handleToggle('autoHideControls', v)}
+          />
+        </View>
+
+        <View style={styles.divider} />
+
+        {/* Countdown appearance */}
+        <View style={styles.group}>
+          <Text style={styles.sectionLabel}>Number size</Text>
+          <Choice
+            label="Number size"
+            options={SIZE_OPTIONS}
+            value={settings.digitSize}
+            onChange={(digitSize) => updateSettings({ digitSize })}
+          />
+        </View>
+        <View style={styles.group}>
+          <Text style={styles.sectionLabel}>Number spacing</Text>
+          <Choice
+            label="Number spacing"
+            options={SPACING_OPTIONS}
+            value={settings.digitSpacing}
+            onChange={(digitSpacing) => updateSettings({ digitSpacing })}
+          />
+        </View>
+
+        {/* Duration shown when the app opens */}
+        <View style={styles.group}>
+          <Text style={styles.sectionLabel}>Duration when the app opens</Text>
+          <Choice
+            label="Duration when the app opens"
+            options={OPENING_OPTIONS}
+            value={settings.defaultDurationMs === null ? 'last' : 'fixed'}
+            onChange={(value) =>
+              setDefaultDuration(
+                value === 'last' ? null : Math.max(1000, durationToMs(configuredDuration)),
+              )
+            }
+          />
+          {settings.defaultDurationMs === null ? null : (
+            <DurationPicker valueMs={settings.defaultDurationMs} onChange={setDefaultDuration} />
+          )}
+        </View>
+
+        <Button
+          label="Show tips again"
+          variant="text"
+          onPress={() => {
+            updateSettings({ introSeen: false });
+            router.dismissTo('/');
+          }}
+        />
 
         <Text style={styles.footnote}>
           When the app is in the background or your device is locked, completion alerts are delivered through native system notifications.
@@ -288,12 +397,24 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: COLORS.foreground,
   },
+  group: {
+    paddingTop: 20,
+    paddingBottom: 4,
+  },
+  warning: {
+    borderWidth: 1,
+    borderColor: COLORS.subtle,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 8,
+    gap: 10,
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: COLORS.faint,
   },
   footnote: {
-    color: COLORS.subtle,
+    color: COLORS.muted,
     fontFamily: FONT_FAMILY,
     fontSize: 12,
     lineHeight: 18,

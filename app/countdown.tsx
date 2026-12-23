@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { NavigationBar } from 'expo-navigation-bar';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -10,19 +10,25 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CountdownStack } from '../src/components/CountdownStack';
+import { Button } from '../src/components/ui';
 import { COLORS, FONT_FAMILY } from '../src/constants/theme';
 import { useTimer } from '../src/context/TimerContext';
 import { triggerSelectionHaptic } from '../src/services/haptics';
+import { formatDurationLabel } from '../src/utils/session';
 
 const CONTROLS_AUTO_HIDE_MS = 3000;
+/** On screens shorter than this, full-size numbers would run under the controls. */
+const FULL_SIZE_MIN_HEIGHT = 740;
 
 export default function CountdownScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const {
     status,
     displayDuration,
@@ -32,10 +38,16 @@ export default function CountdownScreen() {
     restartTimer,
     returnToSetup,
     acknowledgeCompletion,
+    startPaired,
+    run,
+    phase,
+    settings,
   } = useTimer();
+  const { autoHideControls } = settings;
 
   const [controlsVisible, setControlsVisible] = useState(false);
   const [confirmResetVisible, setConfirmResetVisible] = useState(false);
+  const [footerHeight, setFooterHeight] = useState(0);
 
   const controlsOpacity = useRef(new Animated.Value(0)).current;
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -67,10 +79,11 @@ export default function CountdownScreen() {
 
   const scheduleAutoHide = useCallback(() => {
     clearHideTimer();
+    if (!autoHideControls) return;
     hideTimeoutRef.current = setTimeout(() => {
       hideControls();
     }, CONTROLS_AUTO_HIDE_MS);
-  }, [clearHideTimer, hideControls]);
+  }, [autoHideControls, clearHideTimer, hideControls]);
 
   const showControls = useCallback(
     (autoHide: boolean) => {
@@ -93,15 +106,25 @@ export default function CountdownScreen() {
     if (isPaused) {
       showControls(false);
     } else if (isRunning) {
-      // Keep running countdown pure and distraction-free
-      hideControls();
+      // Keep running countdown pure and distraction-free, unless the user wants controls to stay
+      if (autoHideControls) hideControls();
+      else showControls(false);
     } else if (isCompleted) {
       clearHideTimer();
       setConfirmResetVisible(false);
       setControlsVisible(false);
       controlsOpacity.setValue(0);
     }
-  }, [isPaused, isRunning, isCompleted, showControls, hideControls, clearHideTimer, controlsOpacity]);
+  }, [
+    isPaused,
+    isRunning,
+    isCompleted,
+    autoHideControls,
+    showControls,
+    hideControls,
+    clearHideTimer,
+    controlsOpacity,
+  ]);
 
   // Cleanup auto-hide timer on unmount
   useEffect(() => {
@@ -111,18 +134,20 @@ export default function CountdownScreen() {
   }, [clearHideTimer]);
 
   // If timer returns to idle externally, navigate back to setup
-  useEffect(() => {
-    if (status === 'idle') {
-      router.replace('/');
-    }
-  }, [status, router]);
+  useFocusEffect(
+    useCallback(() => {
+      if (status === 'idle') {
+        router.dismissTo('/');
+      }
+    }, [status, router]),
+  );
 
   const handleBackToSetup = useCallback(() => {
     clearHideTimer();
     setConfirmResetVisible(false);
+    // Going idle navigates back, see above
     returnToSetup();
-    router.replace('/');
-  }, [clearHideTimer, returnToSetup, router]);
+  }, [clearHideTimer, returnToSetup]);
 
   // Android hardware back button handling
   useEffect(() => {
@@ -204,6 +229,20 @@ export default function CountdownScreen() {
     restartTimer();
   };
 
+  const spec = run?.spec ?? null;
+  const rounds = spec?.repeat?.count ?? 1;
+  const isBreak = phase?.kind === 'break' || spec?.kind === 'break';
+  // Quiet line above the numbers. Always there for repeats; otherwise only with the controls.
+  const progress = rounds > 1 && phase ? `${phase.round} / ${rounds}` : null;
+  const title = isBreak
+    ? 'BREAK'
+    : controlsVisible || isPaused
+      ? (spec?.name ?? (spec?.kind === 'focus' ? 'Focus' : null))
+      : null;
+  const pairLabel = spec?.pairMs
+    ? `${spec.kind === 'focus' ? 'Start Break' : 'Start Focus'} · ${formatDurationLabel(spec.pairMs)}`
+    : null;
+
   const shouldHideSystemBars = isRunning && !controlsVisible && !confirmResetVisible;
 
   return (
@@ -219,7 +258,7 @@ export default function CountdownScreen() {
 
       {/* Full-screen tap target — keeps numbers completely unobstructed */}
       <Pressable
-        style={styles.canvas}
+        style={[styles.canvas, isCompleted && { paddingBottom: footerHeight }]}
         onPress={handleScreenPress}
         accessibilityRole="button"
         accessibilityLabel={
@@ -232,18 +271,43 @@ export default function CountdownScreen() {
               : 'Countdown display'
         }
       >
-        <CountdownStack duration={displayDuration} dimmed={isPaused} />
+        <CountdownStack
+          duration={displayDuration}
+          dimmed={isPaused}
+          size={settings.digitSize}
+          spacing={settings.digitSpacing}
+          reservedHeight={
+            isCompleted ? footerHeight + insets.top : Math.max(0, FULL_SIZE_MIN_HEIGHT - height)
+          }
+        />
       </Pressable>
 
-      {/* Paused state subtle indicator */}
-      {isPaused ? (
+      {/* Subtle state line: paused, break, name and current repetition */}
+      {!isCompleted && (isPaused || title || progress) ? (
         <View
           pointerEvents="none"
           style={[styles.pausedBadgeContainer, { top: Math.max(insets.top + 20, 44) }]}
         >
-          <Text style={styles.pausedText} allowFontScaling={false}>
-            PAUSED
-          </Text>
+          {isPaused ? (
+            <Text style={styles.pausedText} allowFontScaling={false}>
+              PAUSED
+            </Text>
+          ) : null}
+          {title || progress ? (
+            <Text
+              style={styles.progressText}
+              allowFontScaling={false}
+              numberOfLines={1}
+              accessibilityLabel={[
+                title,
+                progress && phase ? `Repetition ${phase.round} of ${rounds}` : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            >
+              {[title, progress].filter(Boolean).join('   ')}
+            </Text>
+          ) : null}
         </View>
       ) : null}
 
@@ -344,6 +408,7 @@ export default function CountdownScreen() {
       {isCompleted ? (
         <View
           pointerEvents="box-none"
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
           style={[
             styles.completionFooter,
             { paddingBottom: Math.max(insets.bottom + 24, 36) },
@@ -352,6 +417,12 @@ export default function CountdownScreen() {
           <Text style={styles.timesUpText} allowFontScaling={false}>
             TIME&apos;S UP!
           </Text>
+
+          {pairLabel ? (
+            <View style={styles.pairButton}>
+              <Button label={pairLabel} variant="outline" onPress={startPaired} />
+            </View>
+          ) : null}
 
           <Pressable
             onPress={handleRestart}
@@ -401,6 +472,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
+    gap: 6,
   },
   pausedText: {
     color: COLORS.muted,
@@ -408,6 +480,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     letterSpacing: 5,
+  },
+  progressText: {
+    color: COLORS.muted,
+    fontFamily: FONT_FAMILY,
+    fontSize: 14,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 1.5,
+    paddingHorizontal: 32,
+  },
+  pairButton: {
+    width: '100%',
+    marginBottom: 12,
   },
   controlsBar: {
     position: 'absolute',

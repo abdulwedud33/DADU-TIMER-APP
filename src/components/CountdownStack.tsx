@@ -1,11 +1,20 @@
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { COLORS, FONT_FAMILY, getCountdownMetrics } from '../constants/theme';
-import type { TimerDuration } from '../types/timer';
+import {
+  COLORS,
+  DIGIT_LETTER_SPACING,
+  FONT_FAMILY,
+  getCountdownMetrics,
+} from '../constants/theme';
+import type { DigitSize, DigitSpacing, TimerDuration } from '../types/timer';
 import { formatTwoDigits } from '../utils/time';
 
 interface CountdownStackProps {
   duration: TimerDuration;
   dimmed?: boolean;
+  size?: DigitSize;
+  spacing?: DigitSpacing;
+  /** Height taken up by other content, so the numbers shrink instead of overlapping it. */
+  reservedHeight?: number;
 }
 
 /**
@@ -13,9 +22,20 @@ interface CountdownStackProps {
  * Exactly three vertically stacked, enormous pure-white monospaced numbers
  * on a pure-black canvas. Zero labels, zero colons, zero separators, zero borders.
  */
-export function CountdownStack({ duration, dimmed = false }: CountdownStackProps) {
+export function CountdownStack({
+  duration,
+  dimmed = false,
+  size,
+  spacing = 'normal',
+  reservedHeight = 0,
+}: CountdownStackProps) {
   const { width, height } = useWindowDimensions();
-  const { fontSize, lineHeight, rowGap } = getCountdownMetrics(width, height);
+  const { fontSize, lineHeight, rowGap } = getCountdownMetrics(
+    width,
+    height - reservedHeight,
+    size,
+    spacing,
+  );
 
   const hoursText = formatTwoDigits(duration.hours);
   const minutesText = formatTwoDigits(duration.minutes);
@@ -26,6 +46,7 @@ export function CountdownStack({ duration, dimmed = false }: CountdownStackProps
     {
       fontSize,
       lineHeight,
+      letterSpacing: DIGIT_LETTER_SPACING[spacing],
       opacity: dimmed ? 0.86 : 1,
     },
   ];
@@ -60,7 +81,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY,
     fontWeight: '200',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -2,
     textAlign: 'center',
     includeFontPadding: false,
   },
