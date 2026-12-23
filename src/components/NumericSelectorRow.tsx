@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONT_FAMILY } from '../constants/theme';
-import { triggerSelectionHaptic } from '../services/haptics';
+import { useHoldRepeat } from '../hooks/useHoldRepeat';
 import { formatTwoDigits } from '../utils/time';
 
 interface NumericSelectorRowProps {
@@ -14,9 +14,6 @@ interface NumericSelectorRowProps {
   numberMinWidth: number;
   onStep: (delta: number) => void;
 }
-
-const HOLD_DELAY_MS = 380;
-const HOLD_REPEAT_MS = 85;
 
 /**
  * A single minimalist numeric selector row: [ − ]   00   [ + ]
@@ -35,14 +32,12 @@ export function NumericSelectorRow({
 }: NumericSelectorRowProps) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const opacityAnim = useRef(new Animated.Value(1)).current;
-  const holdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const holdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const onStepRef = useRef(onStep);
-  const valueRef = useRef(value);
   const prevValueRef = useRef(value);
 
-  onStepRef.current = onStep;
-  valueRef.current = value;
+  const holdProps = useHoldRepeat(
+    onStep,
+    (delta) => (delta < 0 && value > min) || (delta > 0 && value < max),
+  );
 
   // Subtle transition when value changes
   useEffect(() => {
@@ -65,56 +60,13 @@ export function NumericSelectorRow({
     }
   }, [value, scaleAnim, opacityAnim]);
 
-  const stopHold = useCallback(() => {
-    if (holdTimeoutRef.current) {
-      clearTimeout(holdTimeoutRef.current);
-      holdTimeoutRef.current = null;
-    }
-    if (holdIntervalRef.current) {
-      clearInterval(holdIntervalRef.current);
-      holdIntervalRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      stopHold();
-    };
-  }, [stopHold]);
-
-  const startHold = useCallback(
-    (delta: number) => {
-      stopHold();
-      const canAdvance = (delta < 0 && valueRef.current > min) || (delta > 0 && valueRef.current < max);
-      if (!canAdvance) return;
-
-      triggerSelectionHaptic();
-      onStepRef.current(delta);
-
-      holdTimeoutRef.current = setTimeout(() => {
-        holdIntervalRef.current = setInterval(() => {
-          const stillCan =
-            (delta < 0 && valueRef.current > min) || (delta > 0 && valueRef.current < max);
-          if (!stillCan) {
-            stopHold();
-            return;
-          }
-          triggerSelectionHaptic();
-          onStepRef.current(delta);
-        }, HOLD_REPEAT_MS);
-      }, HOLD_DELAY_MS);
-    },
-    [max, min, stopHold],
-  );
-
   const canDecrement = value > min;
   const canIncrement = value < max;
 
   return (
     <View style={styles.row}>
       <Pressable
-        onPressIn={() => startHold(-1)}
-        onPressOut={stopHold}
+        {...holdProps(-1)}
         disabled={!canDecrement}
         hitSlop={12}
         accessibilityRole="button"
@@ -162,8 +114,7 @@ export function NumericSelectorRow({
       </Animated.View>
 
       <Pressable
-        onPressIn={() => startHold(1)}
-        onPressOut={stopHold}
+        {...holdProps(1)}
         disabled={!canIncrement}
         hitSlop={12}
         accessibilityRole="button"

@@ -15,11 +15,7 @@ import {
   triggerLightImpact,
   triggerMediumImpact,
 } from '../services/haptics';
-import {
-  cancelCompletionNotification,
-  configureNotifications,
-  scheduleCompletionNotification,
-} from '../services/notifications';
+import { cancelAlerts, configureNotifications, scheduleAlerts } from '../services/notifications';
 import { playCompletionSound, previewSound, stopSound } from '../services/sound';
 import {
   loadSettings,
@@ -28,15 +24,27 @@ import {
   saveTimerState,
 } from '../services/storage';
 import {
+  type ActiveRun,
   DEFAULT_DURATION,
   DEFAULT_SETTINGS,
   type DurationField,
   type PersistedTimerState,
+  type SessionSpec,
   type SoundId,
   type TimerDuration,
   type TimerSettings,
   type TimerStatus,
 } from '../types/timer';
+import {
+  buildAlerts,
+  buildPhases,
+  countedMs,
+  makeSpec,
+  type Phase,
+  reconcile,
+  resolveAlertSettings,
+  totalWorkMs,
+} from '../utils/session';
 import {
   adjustDurationField,
   calculateRemainingMs,
@@ -44,6 +52,7 @@ import {
   msToDuration,
   presetMinutesToDuration,
 } from '../utils/time';
+import { createId, useLibrary } from './LibraryContext';
 
 const KEEP_AWAKE_TAG = 'dadu-timer-active';
 const TICK_INTERVAL_MS = 100;
@@ -53,6 +62,8 @@ const TICK_INTERVAL_MS = 100;
  * cleanly to the completion screen without startlingly re-ringing.
  */
 const BACKGROUND_ALERT_GRACE_MS = 2500;
+/** Sessions abandoned sooner than this are treated as a mis-tap, not history. */
+const MIN_STOPPED_SESSION_MS = 10_000;
 
 interface TimerContextValue {
   isHydrated: boolean;
@@ -61,9 +72,17 @@ interface TimerContextValue {
   remainingMs: number;
   displayDuration: TimerDuration;
   settings: TimerSettings;
+  /** The session being counted down, or null on the setup screen. */
+  run: ActiveRun | null;
+  /** The repetition or break currently counting down. */
+  phase: Phase | null;
   adjustField: (field: DurationField, delta: number) => void;
   applyPresetMinutes: (minutes: number) => void;
+  setConfiguredMs: (durationMs: number) => void;
   startTimer: () => boolean;
+  startSession: (spec: SessionSpec) => boolean;
+  /** Starts the break offered after a focus session, or the focus after its break. */
+  startPaired: () => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
   resetTimer: () => void;
@@ -76,17 +95,15 @@ interface TimerContextValue {
 
 const TimerContext = createContext<TimerContextValue | null>(null);
 
-function createSessionId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
 export function TimerProvider({ children }: { children: React.ReactNode }) {
+  const { isReady: libraryReady, recordHistory, recordRecent } = useLibrary();
   const [isHydrated, setIsHydrated] = useState(false);
   const [configuredDuration, setConfiguredDuration] = useState<TimerDuration>(DEFAULT_DURATION);
   const [status, setStatus] = useState<TimerStatus>('idle');
   const [endTimestampMs, setEndTimestampMs] = useState<number | null>(null);
   const [remainingMs, setRemainingMs] = useState<number>(() => durationToMs(DEFAULT_DURATION));
   const [settings, setSettings] = useState<TimerSettings>(DEFAULT_SETTINGS);
+  const [run, setRun] = useState<ActiveRun | null>(null);
 
   const sessionIdRef = useRef<string | null>(null);
   const completedSessionIdRef = useRef<string | null>(null);
@@ -94,15 +111,73 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const statusRef = useRef<TimerStatus>(status);
   const endTimestampRef = useRef<number | null>(endTimestampMs);
   const configuredDurationRef = useRef<TimerDuration>(configuredDuration);
+  const runRef = useRef<ActiveRun | null>(null);
+  /** Exact time left while paused; the state copy only changes once per second. */
+  const pausedMsRef = useRef(0);
 
   settingsRef.current = settings;
   statusRef.current = status;
   endTimestampRef.current = endTimestampMs;
   configuredDurationRef.current = configuredDuration;
 
-  const persistState = useCallback((next: PersistedTimerState) => {
-    void saveTimerState(next);
+  const persistState = useCallback((next: Omit<PersistedTimerState, 'run'>) => {
+    void saveTimerState({ ...next, run: runRef.current });
   }, []);
+
+  const updateRun = useCallback((next: ActiveRun | null) => {
+    runRef.current = next;
+    setRun(next);
+  }, []);
+
+  /** Re-renders only when the visible second changes, to save battery. */
+  const showRemaining = useCallback((next: number) => {
+    setRemainingMs((prev) => (Math.ceil(prev / 1000) === Math.ceil(next / 1000) ? prev : next));
+  }, []);
+
+  const scheduleRunAlerts = useCallback((endMs: number) => {
+    const active = runRef.current;
+    if (!active) return;
+    scheduleAlerts(
+      buildAlerts(active.spec, active.phaseIndex, endMs),
+      resolveAlertSettings(active.spec, settingsRef.current),
+    );
+  }, []);
+
+  /** Notes a session the user ended early. Does nothing if none is in progress. */
+  const recordStopped = useCallback(() => {
+    const active = runRef.current;
+    const sessionId = sessionIdRef.current;
+    if (!active || !sessionId || active.spec.kind === 'break') return;
+    if (statusRef.current !== 'running' && statusRef.current !== 'paused') return;
+    const remaining =
+      endTimestampRef.current === null
+        ? pausedMsRef.current
+        : calculateRemainingMs(endTimestampRef.current, Date.now());
+    const actualMs = countedMs(buildPhases(active.spec), active.phaseIndex, remaining);
+    if (actualMs < MIN_STOPPED_SESSION_MS) return;
+    recordHistory({
+      id: sessionId,
+      spec: active.spec,
+      actualMs,
+      finishedAtMs: Date.now(),
+      status: 'stopped',
+    });
+  }, [recordHistory]);
+
+  const recordCompleted = useCallback(
+    (sessionId: string | null, finishedAtMs: number) => {
+      const spec = runRef.current?.spec;
+      if (!sessionId || !spec || spec.kind === 'break') return;
+      recordHistory({
+        id: sessionId,
+        spec,
+        actualMs: totalWorkMs(spec),
+        finishedAtMs,
+        status: 'completed',
+      });
+    },
+    [recordHistory],
+  );
 
   const acknowledgeCompletion = useCallback(() => {
     stopSound();
@@ -125,7 +200,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       statusRef.current = 'completed';
       endTimestampRef.current = null;
 
-      void cancelCompletionNotification();
+      recordCompleted(sessionId, expiredAtMs ?? Date.now());
 
       persistState({
         configuredDuration: configuredDurationRef.current,
@@ -139,21 +214,60 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       const shouldPlayInAppAlerts =
         AppState.currentState === 'active' && elapsedSinceExpiry <= BACKGROUND_ALERT_GRACE_MS;
 
+      // In the background, leave the system alert alone: it is what the user will hear
+      if (AppState.currentState === 'active') cancelAlerts();
+
       if (shouldPlayInAppAlerts) {
-        const currentSettings = settingsRef.current;
-        if (currentSettings.soundEnabled) {
-          void playCompletionSound(currentSettings.soundId);
-        }
-        if (currentSettings.vibrationEnabled) {
-          triggerCompletionVibration();
-        }
+        const alerts = resolveAlertSettings(runRef.current?.spec ?? null, settingsRef.current);
+        if (alerts.soundId) void playCompletionSound(alerts.soundId);
+        if (alerts.vibrate) triggerCompletionVibration();
       }
     },
-    [persistState],
+    [persistState, recordCompleted],
+  );
+
+  /** Handles a countdown reaching zero: next repetition or break, or completion. */
+  const handlePhaseEnd = useCallback(
+    (target: number) => {
+      const active = runRef.current;
+      if (!active) {
+        handleCompletion(sessionIdRef.current, target);
+        return;
+      }
+      const now = Date.now();
+      const next = reconcile(buildPhases(active.spec), active.phaseIndex, target, now);
+      if (next.completedAtMs !== null) {
+        handleCompletion(sessionIdRef.current, next.completedAtMs);
+        return;
+      }
+
+      updateRun({ ...active, phaseIndex: next.phaseIndex });
+      endTimestampRef.current = next.endTimestampMs;
+      setEndTimestampMs(next.endTimestampMs);
+      setRemainingMs(calculateRemainingMs(next.endTimestampMs, now));
+      persistState({
+        configuredDuration: configuredDurationRef.current,
+        status: 'running',
+        endTimestampMs: next.endTimestampMs,
+        remainingMsOnPause: 0,
+        sessionId: sessionIdRef.current,
+      });
+
+      const justEnded =
+        next.lastPhaseEndMs !== null && now - next.lastPhaseEndMs <= BACKGROUND_ALERT_GRACE_MS;
+      if (justEnded && AppState.currentState === 'active') {
+        const alerts = resolveAlertSettings(active.spec, settingsRef.current);
+        if (alerts.soundId) void previewSound(alerts.soundId);
+        if (alerts.vibrate) triggerCompletionVibration();
+      }
+    },
+    [handleCompletion, persistState, updateRun],
   );
 
   // Configure notifications & hydrate persisted settings and timer state on mount
   useEffect(() => {
+    // Presets and history load first, so a session that finished meanwhile can be recorded
+    if (!libraryReady) return;
     configureNotifications();
     let mounted = true;
 
@@ -167,24 +281,46 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
       setSettings(loadedSettings);
       settingsRef.current = loadedSettings;
-      setConfiguredDuration(loadedState.configuredDuration);
-      configuredDurationRef.current = loadedState.configuredDuration;
+      const openingDuration =
+        loadedState.status === 'idle' && loadedSettings.defaultDurationMs !== null
+          ? msToDuration(loadedSettings.defaultDurationMs)
+          : loadedState.configuredDuration;
+      setConfiguredDuration(openingDuration);
+      configuredDurationRef.current = openingDuration;
       sessionIdRef.current = loadedState.sessionId;
 
-      if (loadedState.status === 'running' && loadedState.endTimestampMs !== null) {
-        const remaining = calculateRemainingMs(loadedState.endTimestampMs, Date.now());
-        if (remaining > 0) {
-          setEndTimestampMs(loadedState.endTimestampMs);
-          endTimestampRef.current = loadedState.endTimestampMs;
-          setRemainingMs(remaining);
+      if (loadedState.status !== 'idle') {
+        // Data saved by version 1.0 has no run: it was always a plain timer
+        updateRun(
+          loadedState.run ?? {
+            spec: makeSpec({
+              durationMs: Math.max(1000, durationToMs(loadedState.configuredDuration)),
+            }),
+            phaseIndex: 0,
+          },
+        );
+      }
+      const restored = runRef.current;
+
+      if (loadedState.status === 'running' && loadedState.endTimestampMs !== null && restored) {
+        const now = Date.now();
+        const next = reconcile(
+          buildPhases(restored.spec),
+          restored.phaseIndex,
+          loadedState.endTimestampMs,
+          now,
+        );
+        if (next.completedAtMs === null) {
+          updateRun({ ...restored, phaseIndex: next.phaseIndex });
+          setEndTimestampMs(next.endTimestampMs);
+          endTimestampRef.current = next.endTimestampMs;
+          setRemainingMs(calculateRemainingMs(next.endTimestampMs, now));
           setStatus('running');
           statusRef.current = 'running';
-          void scheduleCompletionNotification(
-            loadedState.endTimestampMs,
-            loadedSettings.soundEnabled,
-          );
+          scheduleRunAlerts(next.endTimestampMs);
         } else {
           // Expired while app was closed — transition cleanly to completed without startling replay
+          recordCompleted(loadedState.sessionId, next.completedAtMs);
           completedSessionIdRef.current = loadedState.sessionId;
           setStatus('completed');
           statusRef.current = 'completed';
@@ -196,6 +332,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         setStatus('paused');
         statusRef.current = 'paused';
         setRemainingMs(loadedState.remainingMsOnPause);
+        pausedMsRef.current = loadedState.remainingMsOnPause;
         setEndTimestampMs(null);
         endTimestampRef.current = null;
       } else if (loadedState.status === 'completed') {
@@ -208,7 +345,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       } else {
         setStatus('idle');
         statusRef.current = 'idle';
-        setRemainingMs(durationToMs(loadedState.configuredDuration));
+        updateRun(null);
+        setRemainingMs(durationToMs(openingDuration));
         setEndTimestampMs(null);
         endTimestampRef.current = null;
       }
@@ -226,7 +364,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
       }
     };
-  }, []);
+  }, [libraryReady, recordCompleted, scheduleRunAlerts, updateRun]);
 
   // Timestamp-driven countdown sync loop (never decrements a JS counter)
   useEffect(() => {
@@ -240,9 +378,9 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
       const remaining = calculateRemainingMs(target, Date.now());
       if (remaining <= 0) {
-        handleCompletion(sessionIdRef.current, target);
+        handlePhaseEnd(target);
       } else {
-        setRemainingMs(remaining);
+        showRemaining(remaining);
       }
     };
 
@@ -252,7 +390,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       clearInterval(intervalId);
     };
-  }, [status, endTimestampMs, handleCompletion]);
+  }, [status, endTimestampMs, handlePhaseEnd, showRemaining]);
 
   // Foreground / background AppState reconciliation
   useEffect(() => {
@@ -262,9 +400,9 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         if (target !== null) {
           const remaining = calculateRemainingMs(target, Date.now());
           if (remaining <= 0) {
-            handleCompletion(sessionIdRef.current, target);
+            handlePhaseEnd(target);
           } else {
-            setRemainingMs(remaining);
+            showRemaining(remaining);
           }
         }
       }
@@ -274,7 +412,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       subscription.remove();
     };
-  }, [handleCompletion]);
+  }, [handlePhaseEnd, showRemaining]);
 
   // Keep screen awake strictly while counting down and enabled in settings
   useEffect(() => {
@@ -312,9 +450,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     [persistState],
   );
 
-  const applyPresetMinutes = useCallback(
-    (minutes: number) => {
-      const next = presetMinutesToDuration(minutes);
+  const applyDuration = useCallback(
+    (next: TimerDuration) => {
       setConfiguredDuration(next);
       if (statusRef.current === 'idle') {
         setRemainingMs(durationToMs(next));
@@ -330,12 +467,27 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     [persistState],
   );
 
-  const launchCountdownWithDuration = useCallback(
-    (totalMs: number, durationObj: TimerDuration): boolean => {
+  const applyPresetMinutes = useCallback(
+    (minutes: number) => applyDuration(presetMinutesToDuration(minutes)),
+    [applyDuration],
+  );
+
+  const setConfiguredMs = useCallback(
+    (durationMs: number) => applyDuration(msToDuration(durationMs)),
+    [applyDuration],
+  );
+
+  const startSession = useCallback(
+    (spec: SessionSpec): boolean => {
+      const totalMs = spec.durationMs;
       if (totalMs <= 0) return false;
 
+      triggerMediumImpact();
+      recordStopped();
       acknowledgeCompletion();
-      const newSessionId = createSessionId();
+      recordRecent(spec);
+      updateRun({ spec, phaseIndex: 0 });
+      const newSessionId = createId();
       const targetEnd = Date.now() + totalMs;
 
       sessionIdRef.current = newSessionId;
@@ -348,26 +500,45 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       setStatus('running');
 
       persistState({
-        configuredDuration: durationObj,
+        configuredDuration: configuredDurationRef.current,
         status: 'running',
         endTimestampMs: targetEnd,
         remainingMsOnPause: 0,
         sessionId: newSessionId,
       });
 
-      void scheduleCompletionNotification(targetEnd, settingsRef.current.soundEnabled);
+      scheduleRunAlerts(targetEnd);
       return true;
     },
-    [acknowledgeCompletion, persistState],
+    [
+      acknowledgeCompletion,
+      persistState,
+      recordRecent,
+      recordStopped,
+      scheduleRunAlerts,
+      updateRun,
+    ],
   );
 
   const startTimer = useCallback((): boolean => {
-    const duration = configuredDurationRef.current;
-    const totalMs = durationToMs(duration);
+    const totalMs = durationToMs(configuredDurationRef.current);
     if (totalMs <= 0) return false;
-    triggerMediumImpact();
-    return launchCountdownWithDuration(totalMs, duration);
-  }, [launchCountdownWithDuration]);
+    return startSession(makeSpec({ durationMs: totalMs }));
+  }, [startSession]);
+
+  const startPaired = useCallback(() => {
+    const spec = runRef.current?.spec;
+    if (!spec?.pairMs) return;
+    startSession(
+      makeSpec({
+        kind: spec.kind === 'focus' ? 'break' : 'focus',
+        durationMs: spec.pairMs,
+        pairMs: spec.durationMs,
+        sound: spec.sound,
+        vibration: spec.vibration,
+      }),
+    );
+  }, [startSession]);
 
   const pauseTimer = useCallback(() => {
     if (statusRef.current !== 'running' || endTimestampRef.current === null) return;
@@ -375,17 +546,18 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
     const exactRemaining = calculateRemainingMs(endTimestampRef.current, Date.now());
     if (exactRemaining <= 0) {
-      handleCompletion(sessionIdRef.current, endTimestampRef.current);
+      handlePhaseEnd(endTimestampRef.current);
       return;
     }
 
+    pausedMsRef.current = exactRemaining;
     endTimestampRef.current = null;
     statusRef.current = 'paused';
     setEndTimestampMs(null);
     setRemainingMs(exactRemaining);
     setStatus('paused');
 
-    void cancelCompletionNotification();
+    cancelAlerts();
 
     persistState({
       configuredDuration: configuredDurationRef.current,
@@ -394,13 +566,13 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       remainingMsOnPause: exactRemaining,
       sessionId: sessionIdRef.current,
     });
-  }, [handleCompletion, persistState]);
+  }, [handlePhaseEnd, persistState]);
 
   const resumeTimer = useCallback(() => {
     if (statusRef.current !== 'paused') return;
     triggerLightImpact();
 
-    const resumeMs = Math.max(0, remainingMs);
+    const resumeMs = Math.max(0, pausedMsRef.current);
     if (resumeMs <= 0) {
       handleCompletion(sessionIdRef.current, Date.now());
       return;
@@ -412,7 +584,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     setEndTimestampMs(targetEnd);
     setStatus('running');
 
-    void scheduleCompletionNotification(targetEnd, settingsRef.current.soundEnabled);
+    scheduleRunAlerts(targetEnd);
 
     persistState({
       configuredDuration: configuredDurationRef.current,
@@ -421,56 +593,58 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       remainingMsOnPause: 0,
       sessionId: sessionIdRef.current,
     });
-  }, [handleCompletion, persistState, remainingMs]);
+  }, [handleCompletion, persistState, scheduleRunAlerts]);
 
   const resetTimer = useCallback(() => {
+    const spec = runRef.current?.spec;
+    if (!spec) return;
     triggerMediumImpact();
+    recordStopped();
     acknowledgeCompletion();
-    void cancelCompletionNotification();
+    cancelAlerts();
 
-    const duration = configuredDurationRef.current;
-    const totalMs = durationToMs(duration);
-
-    sessionIdRef.current = null;
+    const sessionId = createId();
+    sessionIdRef.current = sessionId;
     completedSessionIdRef.current = null;
     endTimestampRef.current = null;
     statusRef.current = 'paused';
+    pausedMsRef.current = spec.durationMs;
 
+    updateRun({ spec, phaseIndex: 0 });
     setEndTimestampMs(null);
-    setRemainingMs(totalMs);
+    setRemainingMs(spec.durationMs);
     setStatus('paused');
 
     persistState({
-      configuredDuration: duration,
+      configuredDuration: configuredDurationRef.current,
       status: 'paused',
       endTimestampMs: null,
-      remainingMsOnPause: totalMs,
-      sessionId: null,
+      remainingMsOnPause: spec.durationMs,
+      sessionId,
     });
-  }, [acknowledgeCompletion, persistState]);
+  }, [acknowledgeCompletion, persistState, recordStopped, updateRun]);
 
   const restartTimer = useCallback(() => {
-    triggerMediumImpact();
-    const duration = configuredDurationRef.current;
-    const totalMs = durationToMs(duration);
-    launchCountdownWithDuration(totalMs, duration);
-  }, [launchCountdownWithDuration]);
+    const spec = runRef.current?.spec;
+    if (spec) startSession(spec);
+  }, [startSession]);
 
   const returnToSetup = useCallback(() => {
     triggerLightImpact();
+    recordStopped();
     acknowledgeCompletion();
-    void cancelCompletionNotification();
+    cancelAlerts();
 
     const duration = configuredDurationRef.current;
-    const totalMs = durationToMs(duration);
 
     sessionIdRef.current = null;
     completedSessionIdRef.current = null;
     endTimestampRef.current = null;
     statusRef.current = 'idle';
 
+    updateRun(null);
     setEndTimestampMs(null);
-    setRemainingMs(totalMs);
+    setRemainingMs(durationToMs(duration));
     setStatus('idle');
 
     persistState({
@@ -480,26 +654,24 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       remainingMsOnPause: 0,
       sessionId: null,
     });
-  }, [acknowledgeCompletion, persistState]);
+  }, [acknowledgeCompletion, persistState, recordStopped, updateRun]);
 
-  const updateSettings = useCallback((patch: Partial<TimerSettings>) => {
-    setSettings((prev) => {
-      const next: TimerSettings = { ...prev, ...patch };
+  const updateSettings = useCallback(
+    (patch: Partial<TimerSettings>) => {
+      const next: TimerSettings = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
+      setSettings(next);
       void saveSettings(next);
 
-      // Reschedule active notification if sound setting toggled while running
-      if (
-        typeof patch.soundEnabled === 'boolean' &&
-        statusRef.current === 'running' &&
-        endTimestampRef.current !== null
-      ) {
-        void scheduleCompletionNotification(endTimestampRef.current, next.soundEnabled);
+      // Alerts already scheduled carry the old sound and vibration
+      const alertsChanged =
+        'soundEnabled' in patch || 'soundId' in patch || 'vibrationEnabled' in patch;
+      if (alertsChanged && statusRef.current === 'running' && endTimestampRef.current !== null) {
+        scheduleRunAlerts(endTimestampRef.current);
       }
-
-      return next;
-    });
-  }, []);
+    },
+    [scheduleRunAlerts],
+  );
 
   const selectSound = useCallback(
     (soundId: SoundId) => {
@@ -518,6 +690,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     return msToDuration(remainingMs);
   }, [status, remainingMs]);
 
+  const phase = useMemo(() => (run ? buildPhases(run.spec)[run.phaseIndex] ?? null : null), [run]);
+
   const value = useMemo<TimerContextValue>(
     () => ({
       isHydrated,
@@ -526,9 +700,14 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       remainingMs,
       displayDuration,
       settings,
+      run,
+      phase,
       adjustField,
       applyPresetMinutes,
+      setConfiguredMs,
       startTimer,
+      startSession,
+      startPaired,
       pauseTimer,
       resumeTimer,
       resetTimer,
@@ -545,9 +724,14 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       remainingMs,
       displayDuration,
       settings,
+      run,
+      phase,
       adjustField,
       applyPresetMinutes,
+      setConfiguredMs,
       startTimer,
+      startSession,
+      startPaired,
       pauseTimer,
       resumeTimer,
       resetTimer,

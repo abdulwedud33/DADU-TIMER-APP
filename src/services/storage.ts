@@ -2,17 +2,29 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_DURATION,
   DEFAULT_SETTINGS,
+  type HistoryEntry,
   type PersistedTimerState,
-  type SoundId,
+  type Preset,
+  type SessionSpec,
   type TimerSettings,
   type TimerStatus,
 } from '../types/timer';
+import {
+  sanitizeHistory,
+  sanitizePresets,
+  sanitizeRecents,
+  STARTER_PRESETS,
+} from '../utils/library';
+import { sanitizeDurationMs, sanitizeRun, sanitizeSoundId } from '../utils/session';
 import { sanitizeDuration } from '../utils/time';
 
 const SETTINGS_KEY = '@dadu_timer/settings_v1';
 const TIMER_STATE_KEY = '@dadu_timer/state_v1';
 
-const VALID_SOUNDS: readonly SoundId[] = ['chime', 'pulse', 'zen'];
+const PRESETS_KEY = '@dadu_timer/presets_v1';
+const HISTORY_KEY = '@dadu_timer/history_v1';
+const RECENTS_KEY = '@dadu_timer/recents_v1';
+
 const VALID_STATUSES: readonly TimerStatus[] = ['idle', 'running', 'paused', 'completed'];
 
 export async function loadSettings(): Promise<TimerSettings> {
@@ -33,10 +45,21 @@ export async function loadSettings(): Promise<TimerSettings> {
         typeof parsed.keepScreenAwake === 'boolean'
           ? parsed.keepScreenAwake
           : DEFAULT_SETTINGS.keepScreenAwake,
-      soundId:
-        parsed.soundId && VALID_SOUNDS.includes(parsed.soundId)
-          ? parsed.soundId
-          : DEFAULT_SETTINGS.soundId,
+      soundId: sanitizeSoundId(parsed.soundId) ?? DEFAULT_SETTINGS.soundId,
+      digitSize:
+        parsed.digitSize === 'small' || parsed.digitSize === 'medium'
+          ? parsed.digitSize
+          : DEFAULT_SETTINGS.digitSize,
+      digitSpacing:
+        parsed.digitSpacing === 'compact' || parsed.digitSpacing === 'wide'
+          ? parsed.digitSpacing
+          : DEFAULT_SETTINGS.digitSpacing,
+      autoHideControls:
+        typeof parsed.autoHideControls === 'boolean'
+          ? parsed.autoHideControls
+          : DEFAULT_SETTINGS.autoHideControls,
+      defaultDurationMs: sanitizeDurationMs(parsed.defaultDurationMs),
+      introSeen: parsed.introSeen === true,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -58,6 +81,7 @@ export async function loadTimerState(): Promise<PersistedTimerState> {
     endTimestampMs: null,
     remainingMsOnPause: 0,
     sessionId: null,
+    run: null,
   };
 
   try {
@@ -84,6 +108,7 @@ export async function loadTimerState(): Promise<PersistedTimerState> {
       endTimestampMs,
       remainingMsOnPause,
       sessionId,
+      run: sanitizeRun(parsed.run),
     };
   } catch {
     return fallback;
@@ -97,3 +122,28 @@ export async function saveTimerState(state: PersistedTimerState): Promise<void> 
     // Non-fatal
   }
 }
+
+async function loadList<T>(key: string, parse: (value: unknown) => T[], fallback: T[]): Promise<T[]> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw === null ? fallback : parse(JSON.parse(raw));
+  } catch {
+    return fallback;
+  }
+}
+
+async function saveList(key: string, value: unknown): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Non-fatal: the change stays in memory until the app closes
+  }
+}
+
+export const loadPresets = () => loadList(PRESETS_KEY, sanitizePresets, [...STARTER_PRESETS]);
+export const loadHistory = () => loadList(HISTORY_KEY, sanitizeHistory, []);
+export const loadRecents = () => loadList(RECENTS_KEY, sanitizeRecents, []);
+
+export const savePresets = (value: readonly Preset[]) => saveList(PRESETS_KEY, value);
+export const saveHistory = (value: readonly HistoryEntry[]) => saveList(HISTORY_KEY, value);
+export const saveRecents = (value: readonly SessionSpec[]) => saveList(RECENTS_KEY, value);

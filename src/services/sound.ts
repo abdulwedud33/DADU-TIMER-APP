@@ -5,6 +5,9 @@ const SOUND_ASSETS: Record<SoundId, number> = {
   chime: require('../../assets/sounds/chime.wav'),
   pulse: require('../../assets/sounds/pulse.wav'),
   zen: require('../../assets/sounds/zen.wav'),
+  bell: require('../../assets/sounds/bell.wav'),
+  marimba: require('../../assets/sounds/marimba.wav'),
+  dawn: require('../../assets/sounds/dawn.wav'),
 };
 
 let activePlayer: AudioPlayer | null = null;
@@ -46,7 +49,7 @@ export function stopSound(): void {
 }
 
 /**
- * Plays a single short preview of the selected completion sound (for Settings).
+ * Plays a sound once: previews in Settings, and the end of each repeat interval.
  */
 export async function previewSound(soundId: SoundId): Promise<void> {
   try {

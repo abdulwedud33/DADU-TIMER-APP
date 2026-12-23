@@ -13,10 +13,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { IntroCard } from '../src/components/IntroCard';
 import { NumericSelectorRow } from '../src/components/NumericSelectorRow';
 import { COLORS, FONT_FAMILY, getSetupMetrics } from '../src/constants/theme';
+import { useLibrary } from '../src/context/LibraryContext';
 import { useTimer } from '../src/context/TimerContext';
 import { triggerSelectionHaptic } from '../src/services/haptics';
+import type { SessionSpec } from '../src/types/timer';
+import { sessionDetail, sessionLabel } from '../src/utils/session';
 import {
   durationsEqual,
   isDurationZero,
@@ -26,6 +30,12 @@ import {
   PRESET_MINUTES,
   presetMinutesToDuration,
 } from '../src/utils/time';
+
+const TOOLS = [
+  { label: 'Presets', href: '/presets' },
+  { label: 'Repeat', href: '/repeat' },
+  { label: 'Focus', href: '/focus' },
+] as const;
 
 export default function SetupScreen() {
   const router = useRouter();
@@ -38,7 +48,11 @@ export default function SetupScreen() {
     adjustField,
     applyPresetMinutes,
     startTimer,
+    startSession,
+    settings,
+    updateSettings,
   } = useTimer();
+  const { recents } = useLibrary();
 
   const didAutoRestoreRef = useRef(false);
 
@@ -61,9 +75,15 @@ export default function SetupScreen() {
     }
   };
 
-  const handleOpenSettings = () => {
+  const handleStartRecent = (spec: SessionSpec) => {
+    if (startSession(spec)) {
+      router.push('/countdown');
+    }
+  };
+
+  const handleOpen = (href: '/settings' | '/history' | (typeof TOOLS)[number]['href']) => {
     triggerSelectionHaptic();
-    router.push('/settings');
+    router.push(href);
   };
 
   const handlePresetPress = (minutes: number) => {
@@ -80,10 +100,19 @@ export default function SetupScreen() {
       <StatusBar style="light" hidden={false} />
       {Platform.OS === 'android' ? <NavigationBar hidden={false} style="light" /> : null}
 
-      {/* Minimal top bar — subtle settings button only */}
+      {/* Minimal top bar — history and settings */}
       <View style={styles.topBar}>
         <Pressable
-          onPress={handleOpenSettings}
+          onPress={() => handleOpen('/history')}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Open History"
+          style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsButtonPressed]}
+        >
+          <Feather name="clock" size={20} color={COLORS.muted} />
+        </Pressable>
+        <Pressable
+          onPress={() => handleOpen('/settings')}
           hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel="Open Settings"
@@ -127,6 +156,35 @@ export default function SetupScreen() {
         />
       </View>
 
+      {/* Recently used: one tap starts the timer */}
+      {recents.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.recents}
+          contentContainerStyle={styles.recentsContent}
+        >
+          {recents.map((spec, index) => {
+            const label = sessionLabel(spec);
+            const detail = sessionDetail(spec);
+            return (
+              <Pressable
+                key={index}
+                onPress={() => handleStartRecent(spec)}
+                accessibilityRole="button"
+                accessibilityLabel={`Start recent timer: ${label === detail ? label : `${label}, ${detail}`}`}
+                style={({ pressed }) => [styles.recent, pressed && styles.settingsButtonPressed]}
+              >
+                <Feather name="play" size={11} color={COLORS.foreground} />
+                <Text style={styles.recentText} allowFontScaling={false}>
+                  {spec.repeat ? detail : label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
       {/* Subtle quick-duration presets */}
       <View style={styles.presetsWrapper}>
         <ScrollView
@@ -162,6 +220,23 @@ export default function SetupScreen() {
         </ScrollView>
       </View>
 
+      {/* Everything beyond the basic timer lives one level down */}
+      <View style={styles.tools}>
+        {TOOLS.map((tool) => (
+          <Pressable
+            key={tool.href}
+            onPress={() => handleOpen(tool.href)}
+            accessibilityRole="button"
+            accessibilityLabel={tool.label}
+            style={({ pressed }) => [styles.tool, pressed && styles.settingsButtonPressed]}
+          >
+            <Text style={styles.toolText} allowFontScaling={false}>
+              {tool.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
       {/* Prominent pure-white Start button */}
       <View style={styles.footer}>
         <Pressable
@@ -184,6 +259,10 @@ export default function SetupScreen() {
           </Text>
         </Pressable>
       </View>
+
+      {settings.introSeen ? null : (
+        <IntroCard onDismiss={() => updateSettings({ introSeen: true })} />
+      )}
     </SafeAreaView>
   );
 }
@@ -195,7 +274,7 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingTop: 8,
@@ -217,8 +296,53 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
+  recents: {
+    flexGrow: 0,
+    marginBottom: 6,
+  },
+  recentsContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    gap: 8,
+  },
+  recent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.surfacePressed,
+    gap: 8,
+  },
+  recentText: {
+    color: COLORS.foreground,
+    fontFamily: FONT_FAMILY,
+    fontSize: 14,
+  },
+  tools: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    paddingBottom: 10,
+  },
+  tool: {
+    minWidth: 88,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolText: {
+    color: COLORS.muted,
+    fontFamily: FONT_FAMILY,
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: 0.4,
+  },
   presetsWrapper: {
-    paddingBottom: 24,
+    paddingBottom: 2,
   },
   presetsContent: {
     paddingHorizontal: 24,
@@ -237,7 +361,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
   },
   presetText: {
-    color: COLORS.subtle,
+    color: COLORS.muted,
     fontFamily: FONT_FAMILY,
     fontSize: 15,
     fontWeight: '400',

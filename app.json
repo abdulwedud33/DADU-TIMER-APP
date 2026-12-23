@@ -47,7 +47,15 @@
       [
         "expo-notifications",
         {
-          "color": "#000000"
+          "color": "#000000",
+          "sounds": [
+            "./assets/sounds/chime.wav",
+            "./assets/sounds/pulse.wav",
+            "./assets/sounds/zen.wav",
+            "./assets/sounds/bell.wav",
+            "./assets/sounds/marimba.wav",
+            "./assets/sounds/dawn.wav"
+          ]
         }
       ],
       "expo-font",
@@ -56,6 +64,28 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#000000"
+        }
+      ],
+      "expo-quick-actions",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "LastTimerWidget",
+              "displayName": "Quick Start",
+              "description": "Tap to start your last timer",
+              "ios": null,
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/LastTimerWidget.tsx"
+              }
+            }
+          ]
         }
       ]
     ],
