@@ -90,6 +90,8 @@ export async function scheduleCompletionNotification(
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: triggerDate,
+        // Ring on time even when Android is saving battery
+        delivery: 'alarmClock',
         channelId: Platform.OS === 'android' ? ANDROID_CHANNEL_ID : undefined,
       },
     });
