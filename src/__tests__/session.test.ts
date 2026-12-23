@@ -20,6 +20,7 @@ import {
   clampEnd,
   countedMs,
   detectClockShift,
+  finalCountdownSecond,
   formatDurationLabel,
   makeSpec,
   MAX_REPEATS,
@@ -197,4 +198,14 @@ test('the countdown wakes just after each displayed second changes', () => {
   assert.equal(msUntilNextSecond(24_999), 1004);
   assert.equal(msUntilNextSecond(25_000), 1005);
   assert.equal(msUntilNextSecond(24_300), 305);
+});
+
+test('the last ten seconds tick once each, in step with the numbers', () => {
+  assert.equal(finalCountdownSecond(10_995), null);
+  assert.equal(finalCountdownSecond(10_000), 10);
+  assert.equal(finalCountdownSecond(9_995), 10);
+  assert.equal(finalCountdownSecond(995), 1);
+  assert.equal(finalCountdownSecond(0), null);
+  // Coming back in the middle of a second waits for the next one
+  assert.equal(finalCountdownSecond(7_400), null);
 });

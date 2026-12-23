@@ -103,7 +103,7 @@ export default function SettingsScreen() {
         <View style={styles.row}>
           <View style={styles.rowText}>
             <Text style={styles.rowLabel}>Completion Sound</Text>
-            <Text style={styles.rowHint}>Play a gentle tone when time is up</Text>
+            <Text style={styles.rowHint}>Tick through the last 10 seconds, then ring when time is up</Text>
           </View>
           <MonoSwitch
             label="Completion Sound"

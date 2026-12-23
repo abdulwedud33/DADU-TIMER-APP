@@ -26,7 +26,7 @@ If backup is turned on in your phone's settings, Android or iOS may include the 
 - **Alarms and reminders:** so that those alerts arrive on time.
 - **Vibration:** to vibrate when a timer finishes.
 - **Run at startup:** to restore a pending alert after the phone restarts.
-- **Audio settings:** to play the completion sound.
+- **Audio settings:** to play the countdown and completion sounds.
 - **Internet and network state:** included by the framework the app is built with. The app has no online features.
 - **Background work (foreground service, keep awake):** used by Android components that refresh the home screen widget.
 

@@ -78,7 +78,13 @@
             "./assets/sounds/zen.wav",
             "./assets/sounds/bell.wav",
             "./assets/sounds/marimba.wav",
-            "./assets/sounds/dawn.wav"
+            "./assets/sounds/dawn.wav",
+            "./assets/sounds/chime_long.wav",
+            "./assets/sounds/pulse_long.wav",
+            "./assets/sounds/zen_long.wav",
+            "./assets/sounds/bell_long.wav",
+            "./assets/sounds/marimba_long.wav",
+            "./assets/sounds/dawn_long.wav"
           ]
         }
       ],

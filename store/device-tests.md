@@ -18,6 +18,10 @@ These can't be checked in a browser. Install the preview APK and note the phone 
 
 ## Sound and vibration
 
+- [ ] The last 10 seconds tick once per second, in step with the numbers; 3-2-1 is higher
+- [ ] At zero, sound and vibration continue for about 12 seconds; a tap stops both
+- [ ] The same long alert plays on a locked phone
+- [ ] With music playing, the ticks don't make its volume jump up and down
 - [ ] All six sounds are pleasant and similar in volume
 - [ ] Sound off: silent in the app and while locked
 - [ ] Vibration off: no vibration in the app or while locked

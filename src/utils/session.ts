@@ -105,6 +105,17 @@ export function msUntilNextSecond(remainingMs: number): number {
   return (remainingMs % MS_PER_SECOND || MS_PER_SECOND) + 5;
 }
 
+export const FINAL_COUNTDOWN_SECONDS = 10;
+/** Later than this into a second, a tick would sound out of step with the numbers. */
+const TICK_WINDOW_MS = 300;
+
+/** The second that should tick now, from 10 down to 1, or null. */
+export function finalCountdownSecond(remainingMs: number): number | null {
+  const second = Math.ceil(remainingMs / MS_PER_SECOND);
+  if (second < 1 || second > FINAL_COUNTDOWN_SECONDS) return null;
+  return second * MS_PER_SECOND - remainingMs < TICK_WINDOW_MS ? second : null;
+}
+
 /** Time counted down so far, excluding breaks. */
 export function countedMs(
   phases: readonly Phase[],

@@ -36,6 +36,7 @@ REPEAT AND FOCUS
 
 MAKE IT YOURS
 • Choose the size and spacing of the numbers
+• Hear the last 10 seconds tick down while the app is open
 • Pick from six completion sounds, or none
 • Keep the screen on while the timer runs
 

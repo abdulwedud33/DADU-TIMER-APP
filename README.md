@@ -14,7 +14,9 @@ Around that sit presets, one-tap recents, repeat timers with breaks, focus sessi
 - Repeat timers (2 to 20 rounds) with optional breaks
 - Focus sessions with a break afterwards and a daily count
 - History, with restart and delete
-- Six completion sounds; adjustable number size and spacing
+- Soft ticks for the last 10 seconds, while the app is open
+- Six completion sounds that ring for about 12 seconds or until you tap
+- Adjustable number size and spacing
 - App icon shortcuts, and an Android widget that starts the last timer
 
 ## Technology
@@ -105,6 +107,7 @@ The Android package is `com.abduyam.zero`. It can still be changed before the fi
 - Alerts on a locked phone depend on Android and the phone maker's battery settings.
 - The widget shows the last timer but doesn't count down live.
 - Focus sessions don't block other apps.
+- The last 10 seconds only tick while the app is open, not on a locked phone.
 - In-app sounds follow the media volume; locked-phone alerts follow the notification volume.
 - iOS is not configured, built or tested, and has no widget.
 

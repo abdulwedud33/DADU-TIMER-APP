@@ -21,7 +21,13 @@ import {
   dismissDeliveredAlerts,
   scheduleAlerts,
 } from '../services/notifications';
-import { playCompletionSound, previewSound, stopSound } from '../services/sound';
+import {
+  playCompletionSound,
+  playTick,
+  prepareTicks,
+  previewSound,
+  stopSound,
+} from '../services/sound';
 import {
   loadSettings,
   loadTimerState,
@@ -47,6 +53,8 @@ import {
   type ClockReading,
   countedMs,
   detectClockShift,
+  FINAL_COUNTDOWN_SECONDS,
+  finalCountdownSecond,
   makeSpec,
   msUntilNextSecond,
   type Phase,
@@ -132,6 +140,9 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const activeSinceRef = useRef(0);
   /** Last reading of both clocks while the app stayed open; null after any interruption. */
   const lastClockRef = useRef<ClockReading | null>(null);
+
+  /** The last second that ticked, so none ticks twice. */
+  const lastTickRef = useRef<number | null>(null);
 
   const persistState = useCallback((next: Omit<PersistedTimerState, 'run'>) => {
     void saveTimerState({ ...next, run: runRef.current });
@@ -274,7 +285,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       if (next.lastPhaseEndMs !== null && shouldRingInApp(next.lastPhaseEndMs)) {
         const alerts = resolveAlertSettings(active.spec, settingsRef.current);
         if (alerts.soundId) void previewSound(alerts.soundId);
-        if (alerts.vibrate) triggerCompletionVibration();
+        if (alerts.vibrate) triggerCompletionVibration(1);
       }
     },
     [handleCompletion, persistState, shouldRingInApp, updateRun],
@@ -401,6 +412,22 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     [persistState, scheduleRunAlerts],
   );
 
+  /** Ticks through the last seconds while the app is open and the timer's sound is on. */
+  const tickFinalSeconds = useCallback((remaining: number) => {
+    const shown = Math.ceil(remaining / 1000);
+    if (shown > FINAL_COUNTDOWN_SECONDS) lastTickRef.current = null;
+    if (shown > FINAL_COUNTDOWN_SECONDS + 1 || !isInForeground()) return;
+    if (!resolveAlertSettings(runRef.current?.spec ?? null, settingsRef.current).soundId) return;
+    if (shown > FINAL_COUNTDOWN_SECONDS) {
+      prepareTicks();
+      return;
+    }
+    const second = finalCountdownSecond(remaining);
+    if (second === null || second === lastTickRef.current) return;
+    lastTickRef.current = second;
+    playTick(second);
+  }, []);
+
   /**
    * Compares the end time with the clock; never decrements a counter. Returns the
    * time left, or null if nothing is counting down any more.
@@ -420,12 +447,14 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
     const remaining = calculateRemainingMs(end, clock.wallMs);
     if (remaining <= 0) {
+      lastTickRef.current = null;
       handlePhaseEnd(end);
       return null;
     }
     showRemaining(remaining);
+    tickFinalSeconds(remaining);
     return remaining;
-  }, [handlePhaseEnd, moveEnd, showRemaining]);
+  }, [handlePhaseEnd, moveEnd, showRemaining, tickFinalSeconds]);
 
   // Wakes once per second, just after the displayed second changes
   useEffect(() => {
@@ -452,6 +481,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       lastClockRef.current = null;
       if (nextState === 'background') {
         wasBackground = true;
+        // Locking the phone or leaving the app silences a finished timer
+        acknowledgeCompletion();
       } else if (nextState === 'active') {
         if (wasBackground) activeSinceRef.current = Date.now();
         wasBackground = false;
@@ -462,7 +493,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       subscription.remove();
     };
-  }, [syncCountdown]);
+  }, [acknowledgeCompletion, syncCountdown]);
 
   // Keep screen awake strictly while counting down and enabled in settings
   useEffect(() => {

@@ -14,14 +14,23 @@ import {
 import { Platform } from 'react-native';
 import type { SoundId } from '../types/timer';
 import type { PhaseAlert } from '../utils/session';
+import { FINISH_VIBRATION_ROUNDS, vibrationPattern } from './haptics';
 
-const VIBRATION_PATTERN = [0, 300, 250, 300];
 /** Alerts closer than this can't be scheduled reliably; the open app handles them. */
 const MIN_LEAD_MS = 1500;
 
 export interface AlertStyle {
   soundId: SoundId | null;
   vibrate: boolean;
+}
+
+/** The end of the whole timer rings for longer than the end of one repeat interval. */
+function alertSound(soundId: SoundId, isFinish: boolean): string {
+  return isFinish ? `${soundId}_long.wav` : `${soundId}.wav`;
+}
+
+function alertVibration(isFinish: boolean): number[] {
+  return vibrationPattern(isFinish ? FINISH_VIBRATION_ROUNDS : 1);
 }
 
 let handlerConfigured = false;
@@ -51,15 +60,18 @@ export function configureNotifications(): void {
  * Android fixes a channel's sound and vibration when it is created, so each
  * combination needs a channel of its own. They are only created when first used.
  */
-async function ensureAndroidChannel({ soundId, vibrate }: AlertStyle): Promise<string> {
-  const id = `timer-v2-${soundId ?? 'silent'}-${vibrate ? 'vibrate' : 'still'}`;
+async function ensureAndroidChannel(
+  { soundId, vibrate }: AlertStyle,
+  isFinish: boolean,
+): Promise<string> {
+  const id = `timer-v3-${isFinish ? 'finish' : 'interval'}-${soundId ?? 'silent'}-${vibrate ? 'vibrate' : 'still'}`;
   const sound = soundId ? soundId[0].toUpperCase() + soundId.slice(1) : 'Silent';
   await setNotificationChannelAsync(id, {
-    name: `Timer finished: ${sound}${vibrate ? ', vibrate' : ''}`,
+    name: `${isFinish ? 'Timer finished' : 'Interval finished'}: ${sound}${vibrate ? ', vibrate' : ''}`,
     importance: AndroidImportance.HIGH,
-    vibrationPattern: vibrate ? VIBRATION_PATTERN : null,
+    vibrationPattern: vibrate ? alertVibration(isFinish) : null,
     enableVibrate: vibrate,
-    sound: soundId ? `${soundId}.wav` : null,
+    sound: soundId ? alertSound(soundId, isFinish) : null,
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
   });
   return id;
@@ -99,26 +111,30 @@ export function scheduleAlerts(alerts: readonly PhaseAlert[], style: AlertStyle)
   enqueue(async (isCurrent) => {
     await cancelAllScheduledNotificationsAsync();
     // The channel must exist before Android 13+ will show the permission prompt
-    const channelId = Platform.OS === 'android' ? await ensureAndroidChannel(style) : undefined;
+    const isAndroid = Platform.OS === 'android';
+    const finishChannel = isAndroid ? await ensureAndroidChannel(style, true) : undefined;
+    const intervalChannel =
+      isAndroid && alerts.length > 1 ? await ensureAndroidChannel(style, false) : undefined;
     if (!(await ensurePermission())) return;
 
-    for (const alert of alerts) {
+    for (const [index, alert] of alerts.entries()) {
+      const isFinish = index === alerts.length - 1;
       if (!isCurrent()) return;
       if (alert.atMs - Date.now() < MIN_LEAD_MS) continue;
       await scheduleNotificationAsync({
         content: {
           title: alert.title,
           body: alert.body,
-          sound: style.soundId ? `${style.soundId}.wav` : undefined,
+          sound: style.soundId ? alertSound(style.soundId, isFinish) : undefined,
           priority: AndroidNotificationPriority.HIGH,
-          vibrate: style.vibrate ? VIBRATION_PATTERN : undefined,
+          vibrate: style.vibrate ? alertVibration(isFinish) : undefined,
         },
         trigger: {
           type: SchedulableTriggerInputTypes.DATE,
           date: new Date(alert.atMs),
           // Ring on time even when Android is saving battery
           delivery: 'alarmClock',
-          channelId,
+          channelId: isFinish ? finishChannel : intervalChannel,
         },
       });
     }

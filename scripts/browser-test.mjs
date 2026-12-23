@@ -21,7 +21,7 @@ const CHROME =
     darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   }[process.platform] ??
   'google-chrome';
-const SCENARIOS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const SCENARIOS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const S = path.join(os.tmpdir(), 'zero-timer-tests');
 fs.mkdirSync(S, { recursive: true });
 const name = process.argv[2];
@@ -443,6 +443,33 @@ const T = {
     x = await text();
     ok('maximum starts', x.startsWith('99 | 59 | 5'), x);
   },
+  async G() {
+    const seen = { introSeen: true };
+    const played = () => ev(`window.__p.join(' ')`);
+    await set({ settings: seen, history: [] });
+    // the full final countdown, silent before ten seconds and while sound is off
+    await set({ state: idle(13) });
+    await go('/');
+    await has('Start countdown');
+    await ev(
+      `window.__p=[];const pl=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__p.push(/tick_high/.test(this.src)?'high':/tick/.test(this.src)?'low':/_long/.test(this.src)?'ring':'other');return pl.call(this)}`,
+    );
+    await click('Start countdown');
+    await W(1500);
+    ok('silent before ten seconds', (await played()) === '', await played());
+    await W(11200);
+    const full = [...Array(7).fill('low'), ...Array(3).fill('high'), 'ring'].join(' ');
+    ok('ten ticks, last three higher, one ring', (await played()) === full, await played());
+    await set({ settings: { ...seen, soundEnabled: false }, state: idle(2) });
+    await go('/');
+    await has('Start countdown');
+    await ev(
+      `window.__p=[];const pl=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__p.push(this.src);return pl.call(this)}`,
+    );
+    await click('Start countdown');
+    await W(3200);
+    ok('sound off: no ticks, no ring', (await played()) === '', await played());
+  },
   async F() {
     const seen = { introSeen: true };
     await set({ settings: seen });
@@ -451,11 +478,12 @@ const T = {
     await go('/');
     await has('Start countdown');
     await ev(
-      `window.__p=0;const pl=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__p++;return pl.call(this)}`,
+      `window.__p=[];const pl=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__p.push(/tick_high/.test(this.src)?'high':/tick/.test(this.src)?'low':/_long/.test(this.src)?'ring':'other');return pl.call(this)}`,
     );
+    const played = () => ev(`window.__p.join(' ')`);
     await click('Start countdown');
     await W(3200);
-    ok('sound plays once at zero', (await ev('window.__p')) === 1, await ev('window.__p'));
+    ok('ticks each second, then rings once', (await played()) === 'high high ring', await played());
     ok('one completion', (await get('history')).length === 1);
     // layouts
     for (const [w, h] of [

@@ -18,29 +18,39 @@ export function triggerMediumImpact(): void {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
-/**
- * Triggers a calm, unmistakable completion vibration pattern using native haptics
- * and device vibration, cancellable immediately when the user acknowledges completion.
- */
-export function triggerCompletionVibration(): void {
+/** Three strong pulses per round, in step with the 3-second rounds of the finish sound. */
+const VIBRATION_ROUND = [600, 200, 600, 200, 800];
+const VIBRATION_ROUND_GAP_MS = 600;
+export const FINISH_VIBRATION_ROUNDS = 4;
+
+/** Android pattern: wait, vibrate, wait, vibrate… */
+export function vibrationPattern(rounds: number): number[] {
+  const pattern: number[] = [];
+  for (let round = 0; round < rounds; round += 1) {
+    pattern.push(round === 0 ? 0 : VIBRATION_ROUND_GAP_MS, ...VIBRATION_ROUND);
+  }
+  return pattern;
+}
+
+/** Vibrates for the given rounds, or until stopCompletionVibration() is called. */
+export function triggerCompletionVibration(rounds = FINISH_VIBRATION_ROUNDS): void {
   if (Platform.OS === 'web') return;
 
   stopCompletionVibration();
 
-  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-
   try {
     if (Platform.OS === 'android') {
-      // Gentle rhythmic triple pulse: wait 0ms, vibrate 300ms, pause 250ms, vibrate 300ms, pause 250ms, vibrate 400ms
-      Vibration.vibrate([0, 300, 250, 300, 250, 400], false);
-    } else {
-      // On iOS, Vibration.vibrate() triggers a standard pulse; follow up gently once
-      Vibration.vibrate();
-      vibrationTimer = setTimeout(() => {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        vibrationTimer = null;
-      }, 900);
+      Vibration.vibrate(vibrationPattern(rounds), false);
+      return;
     }
+    // iOS has one fixed pulse, so repeat it once per second
+    let pulsesLeft = rounds * 3;
+    const pulse = () => {
+      Vibration.vibrate();
+      pulsesLeft -= 1;
+      vibrationTimer = pulsesLeft > 0 ? setTimeout(pulse, 1000) : null;
+    };
+    pulse();
   } catch {
     // Ignore on devices without vibration hardware
   }
