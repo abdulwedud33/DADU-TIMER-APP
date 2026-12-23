@@ -83,7 +83,7 @@ An iOS build needs an `ios.bundleIdentifier` in `app.json` and a paid Apple Deve
 ## Releasing to Google Play
 
 1. Finish the checklist in [store/device-tests.md](store/device-tests.md).
-2. Fill in the contact address in [PRIVACY.md](PRIVACY.md) and host it at a public URL.
+2. Host [PRIVACY.md](PRIVACY.md) at a public URL.
 3. Make a production build and download the AAB.
 4. In the Play Console, create the app and upload the AAB to **Internal testing**.
 5. Complete the store listing and declarations using [store/listing.md](store/listing.md).

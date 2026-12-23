@@ -50,4 +50,4 @@ If this policy changes, the new version will be published here with a new date.
 
 ## Contact
 
-[ADD A CONTACT EMAIL ADDRESS BEFORE PUBLISHING]
+For questions about this policy, email [abdulwedudyassin2@gmail.com](mailto:abdulwedudyassin2@gmail.com).
