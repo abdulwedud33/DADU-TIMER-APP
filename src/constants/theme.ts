@@ -19,12 +19,6 @@ export const FONT_FAMILY = Platform.select({
   default: 'System',
 });
 
-export const FONT_FAMILY_LIGHT = Platform.select({
-  ios: 'System',
-  android: 'sans-serif-light',
-  default: 'System',
-});
-
 const DIGIT_SCALE: Record<DigitSize, number> = { small: 0.65, medium: 0.82, large: 1 };
 const DIGIT_GAP: Record<DigitSpacing, number> = { compact: 0, normal: 0.014, wide: 0.05 };
 export const DIGIT_LETTER_SPACING: Record<DigitSpacing, number> = {

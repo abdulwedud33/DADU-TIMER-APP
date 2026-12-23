@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="100" viewBox="0 0 380 100"><g transform="translate(0 0) scale(1)"><clipPath id="cap"><rect x="0" y="0" width="400" height="100"/></clipPath><g fill="none" stroke="#fff" stroke-width="11" stroke-miterlimit="10" clip-path="url(#cap)">
+ <path d="M0 5.5H60"/><path d="M0 94.5H62"/><path d="M0 100L45.5 0H60L14.5 100Z" fill="#fff" stroke="none"/>
+ <path d="M166 5.5H109.5V94.5H166M109.5 50H160"/>
+ <path d="M211.5 100V5.5H244a24 24 0 0 1 0 48H211.5M241 53.5L272 108"/></g><clipPath id="c3270"><rect x="309" y="0" width="72" height="31"/><rect x="309" y="34.5" width="72" height="31"/><rect x="309" y="69" width="72" height="31"/></clipPath><rect clip-path="url(#c3270)" x="315.5" y="5.5" width="59" height="89" rx="29.5" fill="none" stroke="#fff" stroke-width="11"/></g></svg>

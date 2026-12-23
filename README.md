@@ -1,0 +1,115 @@
+# ZERO
+
+**TIME. WITHOUT DISTRACTION.**
+
+A distraction-free countdown timer. Three large numbers, stacked on pure black: hours, minutes, seconds. No labels, no colons, nothing else.
+
+Around that sit presets, one-tap recents, repeat timers with breaks, focus sessions, history and a few monochrome display settings. Everything is stored on the device. There are no accounts, ads or analytics.
+
+## Features
+
+- Fullscreen countdown from 1 second to 99:59:59, with pause, reset and restart
+- Presets with their own sound, vibration and icon
+- One-tap recent timers and quick durations
+- Repeat timers (2 to 20 rounds) with optional breaks
+- Focus sessions with a break afterwards and a daily count
+- History, with restart and delete
+- Six completion sounds; adjustable number size and spacing
+- App icon shortcuts, and an Android widget that starts the last timer
+
+## Technology
+
+- Expo SDK 58, React Native, TypeScript and Expo Router
+- AsyncStorage for saved data
+- `expo-notifications` for alerts while the app is closed or the phone is locked
+- `expo-quick-actions` for app icon shortcuts, `expo-widgets` for the Android widget
+
+## Getting started
+
+You need Node.js 22.18 or later.
+
+```sh
+npm install
+npx expo start
+```
+
+Press `w` for the browser, or scan the QR code with Expo Go. Shortcuts and the widget only work in an installed build, not in Expo Go.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `app/` | Screens. Each file is a route. |
+| `src/context/TimerContext.tsx` | The running countdown: start, pause, repeat, restore |
+| `src/context/LibraryContext.tsx` | Presets, history and recents |
+| `src/utils/` | Pure logic: durations, sessions, validation of saved data |
+| `src/services/` | Notifications, sound, haptics, storage, shortcuts, widget |
+| `src/services/entitlements.ts` | The one place for plan limits. Nothing is limited today. |
+| `store/` | Google Play text, images and the device test checklist |
+
+## How timing works
+
+A countdown is stored as the moment it will end, never as a decreasing counter.
+
+- **App open:** the time left is recalculated from the clock once per second. If the phone's clock is changed, the end time moves with it.
+- **App in the background or closed:** nothing runs. The correct state, including any repeats that passed, is worked out when the app opens again.
+- **Alerts while not in the app:** one system alarm is scheduled for each interval. Android and iOS deliver these, so they depend on notification permission, and some phone makers delay or block them to save battery. A clock change made while the app is closed is only corrected once the app is opened.
+
+## Tests
+
+```sh
+npm run typecheck
+npm run lint
+npm test                # logic
+npm run test:browser    # full app in headless Chrome; needs `npx expo start` running
+npx expo-doctor         # project health
+```
+
+Anything involving a locked phone, sound, vibration, shortcuts or the widget must be tested on a phone: see [store/device-tests.md](store/device-tests.md).
+
+## Building
+
+Builds run on Expo's servers. There are no `android/` or `ios/` folders; native settings live in `app.json`.
+
+```sh
+npx eas-cli@latest build -p android --profile preview      # APK to install directly
+npx eas-cli@latest build -p android --profile production   # signed AAB for Google Play
+```
+
+The signing key is kept in the Expo account. The production profile raises the Android version code by itself. For a new release, change `version` in `app.json`.
+
+An iOS build needs an `ios.bundleIdentifier` in `app.json` and a paid Apple Developer account. iOS has not been built or tested yet.
+
+## Releasing to Google Play
+
+1. Finish the checklist in [store/device-tests.md](store/device-tests.md).
+2. Fill in the contact address in [PRIVACY.md](PRIVACY.md) and host it at a public URL.
+3. Make a production build and download the AAB.
+4. In the Play Console, create the app and upload the AAB to **Internal testing**.
+5. Complete the store listing and declarations using [store/listing.md](store/listing.md).
+6. Move to closed testing, then production.
+
+## Internal names
+
+The app was first called DADU Timer. These identifiers keep the old name on purpose: users never see them, and changing them would break signing, links or saved data.
+
+| Identifier | Value |
+| --- | --- |
+| Android package | `com.abduyam.dadutimer` |
+| Expo project slug | `dadu-timer` |
+| Link scheme | `dadutimer://` |
+| Storage keys | `@dadu_timer/…` |
+
+The Android package can still be changed before the first Google Play upload, but never after it.
+
+## Known limitations
+
+- Alerts on a locked phone depend on Android and the phone maker's battery settings.
+- The widget shows the last timer but doesn't count down live.
+- Focus sessions don't block other apps.
+- In-app sounds follow the media volume; locked-phone alerts follow the notification volume.
+- iOS is not configured, built or tested, and has no widget.
+
+## License
+
+See [LICENSE](LICENSE).

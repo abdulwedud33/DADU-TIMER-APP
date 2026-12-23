@@ -17,10 +17,13 @@ import {
 import {
   buildAlerts,
   buildPhases,
+  clampEnd,
   countedMs,
+  detectClockShift,
   formatDurationLabel,
   makeSpec,
   MAX_REPEATS,
+  msUntilNextSecond,
   reconcile,
   resolveAlertSettings,
   sanitizeRun,
@@ -174,4 +177,24 @@ test('focus count covers only sessions completed today', () => {
     at(new Date(2026, 5, 10, 9), 'stopped'),
   ];
   assert.equal(countCompletedToday(history, 'focus', now), 1);
+});
+
+test('clock changes are detected, normal ticks and small corrections are not', () => {
+  const before = { wallMs: T0, steadyMs: 500 };
+  assert.equal(detectClockShift(before, { wallMs: T0 + 1000, steadyMs: 1500 }), 0);
+  assert.equal(detectClockShift(before, { wallMs: T0 + 1800, steadyMs: 1500 }), 0);
+  assert.equal(detectClockShift(before, { wallMs: T0 + 1000 + 60 * MIN, steadyMs: 1500 }), 60 * MIN);
+  assert.equal(detectClockShift(before, { wallMs: T0 + 1000 - 60 * MIN, steadyMs: 1500 }), -60 * MIN);
+});
+
+test('time left never exceeds the phase, even if the clock went back while closed', () => {
+  const [phase] = buildPhases(plain);
+  assert.equal(clampEnd(T0 + 10 * MIN, phase, T0), T0 + 10 * MIN);
+  assert.equal(clampEnd(T0 + 10 * MIN, phase, T0 - 600 * MIN), T0 - 600 * MIN + 25 * MIN);
+});
+
+test('the countdown wakes just after each displayed second changes', () => {
+  assert.equal(msUntilNextSecond(24_999), 1004);
+  assert.equal(msUntilNextSecond(25_000), 1005);
+  assert.equal(msUntilNextSecond(24_300), 305);
 });

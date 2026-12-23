@@ -77,6 +77,34 @@ export function reconcile(
   return { phaseIndex: index, endTimestampMs: end, completedAtMs: null, lastPhaseEndMs };
 }
 
+export interface ClockReading {
+  /** Date.now(): what the end time is measured in. The user can change it. */
+  wallMs: number;
+  /** performance.now(): can't be changed, but may stop while the phone sleeps. */
+  steadyMs: number;
+}
+
+const CLOCK_SHIFT_TOLERANCE_MS = 2000;
+
+/**
+ * How far the phone's clock was moved between two readings, or 0. Only valid if
+ * the app was open the whole time: after sleep the two clocks differ naturally.
+ */
+export function detectClockShift(before: ClockReading, now: ClockReading): number {
+  const shift = now.wallMs - before.wallMs - (now.steadyMs - before.steadyMs);
+  return Math.abs(shift) > CLOCK_SHIFT_TOLERANCE_MS ? shift : 0;
+}
+
+/** A phase can never have more time left than its full length, even if the clock was set back. */
+export function clampEnd(endTimestampMs: number, phase: Phase | undefined, nowMs: number): number {
+  return phase ? Math.min(endTimestampMs, nowMs + phase.durationMs) : endTimestampMs;
+}
+
+/** Delay until the displayed second changes, so the countdown wakes once per second. */
+export function msUntilNextSecond(remainingMs: number): number {
+  return (remainingMs % MS_PER_SECOND || MS_PER_SECOND) + 5;
+}
+
 /** Time counted down so far, excluding breaks. */
 export function countedMs(
   phases: readonly Phase[],

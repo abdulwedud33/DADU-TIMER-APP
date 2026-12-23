@@ -1,4 +1,5 @@
 import { Stack, useRouter } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -8,7 +9,21 @@ import { LibraryProvider } from '../src/context/LibraryContext';
 import { TimerProvider, useTimer } from '../src/context/TimerContext';
 import { listenForShortcuts } from '../src/services/quickAccess';
 
-export { ErrorBoundary } from 'expo-router';
+export { ErrorScreen as ErrorBoundary } from '../src/components/ErrorScreen';
+
+// Keep the ZERO wordmark up until saved data is ready, then fade into the app
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ fade: true, duration: 300 });
+
+function SplashGate() {
+  const { isHydrated } = useTimer();
+
+  useEffect(() => {
+    if (isHydrated) SplashScreen.hide();
+  }, [isHydrated]);
+
+  return null;
+}
 
 /** Opens app-icon shortcuts once saved data is loaded. */
 function ShortcutListener() {
@@ -30,6 +45,7 @@ export default function RootLayout() {
         <TimerProvider>
           <View style={styles.root}>
             <StatusBar style="light" />
+            <SplashGate />
             <ShortcutListener />
             <Stack
               screenOptions={{

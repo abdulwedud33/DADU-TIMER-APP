@@ -112,7 +112,7 @@ export function Button({
 }
 
 /** The web version of Switch has a coloured thumb unless told otherwise. */
-const WEB_SWITCH_PROPS = Platform.OS === 'web' ? { activeThumbColor: COLORS.background } : null;
+const WEB_SWITCH_PROPS = Platform.OS === 'web' ? { activeThumbColor: COLORS.foreground } : null;
 
 export function MonoSwitch({
   label,
@@ -127,8 +127,8 @@ export function MonoSwitch({
     <Switch
       value={value}
       onValueChange={onChange}
-      trackColor={{ false: COLORS.faint, true: COLORS.foreground }}
-      thumbColor={value ? COLORS.background : COLORS.muted}
+      trackColor={{ false: COLORS.faint, true: COLORS.muted }}
+      thumbColor={value ? COLORS.foreground : COLORS.muted}
       ios_backgroundColor={COLORS.faint}
       accessibilityLabel={label}
       {...WEB_SWITCH_PROPS}

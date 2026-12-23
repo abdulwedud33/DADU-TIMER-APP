@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { COLORS } from '../constants/theme';
+import { Brand } from './Brand';
 import { Button, styles as ui } from './ui';
 
 const TIPS = [
@@ -14,6 +15,7 @@ const TIPS = [
 export function IntroCard({ onDismiss }: { onDismiss: () => void }) {
   return (
     <View style={styles.overlay} accessibilityViewIsModal>
+      <Brand />
       <View style={styles.tips}>
         {TIPS.map((tip) => (
           <View key={tip.icon} style={styles.tip}>
@@ -30,7 +32,7 @@ export function IntroCard({ onDismiss }: { onDismiss: () => void }) {
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.94)',
+    backgroundColor: 'rgba(0, 0, 0, 0.97)',
     justifyContent: 'center',
     paddingHorizontal: 32,
     gap: 40,

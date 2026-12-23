@@ -345,6 +345,8 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   presetsContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: 24,
     gap: 8,
     alignItems: 'center',

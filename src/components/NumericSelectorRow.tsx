@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONT_FAMILY } from '../constants/theme';
 import { useHoldRepeat } from '../hooks/useHoldRepeat';
@@ -30,8 +30,8 @@ export function NumericSelectorRow({
   numberMinWidth,
   onStep,
 }: NumericSelectorRowProps) {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const opacityAnim = useRef(new Animated.Value(1)).current;
+  const [scaleAnim] = useState(() => new Animated.Value(1));
+  const [opacityAnim] = useState(() => new Animated.Value(1));
   const prevValueRef = useRef(value);
 
   const holdProps = useHoldRepeat(

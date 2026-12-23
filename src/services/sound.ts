@@ -13,6 +13,15 @@ const SOUND_ASSETS: Record<SoundId, number> = {
 let activePlayer: AudioPlayer | null = null;
 let audioModeConfigured = false;
 let repeatTimeout: ReturnType<typeof setTimeout> | null = null;
+let releaseTimeout: ReturnType<typeof setTimeout> | null = null;
+
+/** Longer than any sound. The player is freed after this, rather than held until the next one. */
+const RELEASE_AFTER_MS = 5000;
+
+function releaseLater(): void {
+  if (releaseTimeout) clearTimeout(releaseTimeout);
+  releaseTimeout = setTimeout(releaseActivePlayer, RELEASE_AFTER_MS);
+}
 
 async function ensureAudioMode(): Promise<void> {
   if (audioModeConfigured) return;
@@ -29,6 +38,10 @@ async function ensureAudioMode(): Promise<void> {
 }
 
 function releaseActivePlayer(): void {
+  if (releaseTimeout) {
+    clearTimeout(releaseTimeout);
+    releaseTimeout = null;
+  }
   if (repeatTimeout) {
     clearTimeout(repeatTimeout);
     repeatTimeout = null;
@@ -59,6 +72,7 @@ export async function previewSound(soundId: SoundId): Promise<void> {
     activePlayer = player;
     player.volume = 0.8;
     player.play();
+    releaseLater();
   } catch {
     // Gracefully ignore audio errors on unsupported devices
   }
@@ -83,6 +97,7 @@ export async function playCompletionSound(soundId: SoundId): Promise<void> {
         try {
           void player.seekTo(0);
           player.play();
+          releaseLater();
         } catch {
           // Ignore if player was disposed
         }

@@ -1,9 +1,20 @@
-import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance,
+  AndroidNotificationPriority,
+  AndroidNotificationVisibility,
+  cancelAllScheduledNotificationsAsync,
+  dismissAllNotificationsAsync,
+  getPermissionsAsync,
+  requestPermissionsAsync,
+  SchedulableTriggerInputTypes,
+  scheduleNotificationAsync,
+  setNotificationChannelAsync,
+  setNotificationHandler,
+} from 'expo-notifications';
 import { Platform } from 'react-native';
 import type { SoundId } from '../types/timer';
 import type { PhaseAlert } from '../utils/session';
 
-const LEGACY_CHANNEL_ID = 'timer-completion-v1';
 const VIBRATION_PATTERN = [0, 300, 250, 300];
 /** Alerts closer than this can't be scheduled reliably; the open app handles them. */
 const MIN_LEAD_MS = 1500;
@@ -26,7 +37,7 @@ export function configureNotifications(): void {
   if (Platform.OS === 'web' || handlerConfigured) return;
   handlerConfigured = true;
 
-  Notifications.setNotificationHandler({
+  setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: false,
       shouldShowList: false,
@@ -43,14 +54,13 @@ export function configureNotifications(): void {
 async function ensureAndroidChannel({ soundId, vibrate }: AlertStyle): Promise<string> {
   const id = `timer-v2-${soundId ?? 'silent'}-${vibrate ? 'vibrate' : 'still'}`;
   const sound = soundId ? soundId[0].toUpperCase() + soundId.slice(1) : 'Silent';
-  await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID).catch(() => {});
-  await Notifications.setNotificationChannelAsync(id, {
+  await setNotificationChannelAsync(id, {
     name: `Timer finished: ${sound}${vibrate ? ', vibrate' : ''}`,
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     vibrationPattern: vibrate ? VIBRATION_PATTERN : null,
     enableVibrate: vibrate,
     sound: soundId ? `${soundId}.wav` : null,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
   });
   return id;
 }
@@ -59,7 +69,7 @@ async function ensureAndroidChannel({ soundId, vibrate }: AlertStyle): Promise<s
 export async function getNotificationsAllowed(): Promise<boolean | null> {
   if (Platform.OS === 'web') return null;
   try {
-    const { status } = await Notifications.getPermissionsAsync();
+    const { status } = await getPermissionsAsync();
     return status === 'undetermined' ? null : status === 'granted';
   } catch {
     return null;
@@ -67,9 +77,9 @@ export async function getNotificationsAllowed(): Promise<boolean | null> {
 }
 
 async function ensurePermission(): Promise<boolean> {
-  const current = await Notifications.getPermissionsAsync();
+  const current = await getPermissionsAsync();
   if (current.status === 'granted') return true;
-  return (await Notifications.requestPermissionsAsync()).status === 'granted';
+  return (await requestPermissionsAsync()).status === 'granted';
 }
 
 /** Runs requests one at a time so a late schedule can never outlive a newer cancel. */
@@ -87,7 +97,7 @@ function enqueue(task: (isCurrent: () => boolean) => Promise<void>): void {
 /** Replaces all pending alerts, so the timer rings even if the app is closed. */
 export function scheduleAlerts(alerts: readonly PhaseAlert[], style: AlertStyle): void {
   enqueue(async (isCurrent) => {
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await cancelAllScheduledNotificationsAsync();
     // The channel must exist before Android 13+ will show the permission prompt
     const channelId = Platform.OS === 'android' ? await ensureAndroidChannel(style) : undefined;
     if (!(await ensurePermission())) return;
@@ -95,16 +105,16 @@ export function scheduleAlerts(alerts: readonly PhaseAlert[], style: AlertStyle)
     for (const alert of alerts) {
       if (!isCurrent()) return;
       if (alert.atMs - Date.now() < MIN_LEAD_MS) continue;
-      await Notifications.scheduleNotificationAsync({
+      await scheduleNotificationAsync({
         content: {
           title: alert.title,
           body: alert.body,
           sound: style.soundId ? `${style.soundId}.wav` : undefined,
-          priority: Notifications.AndroidNotificationPriority.HIGH,
+          priority: AndroidNotificationPriority.HIGH,
           vibrate: style.vibrate ? VIBRATION_PATTERN : undefined,
         },
         trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          type: SchedulableTriggerInputTypes.DATE,
           date: new Date(alert.atMs),
           // Ring on time even when Android is saving battery
           delivery: 'alarmClock',
@@ -115,6 +125,12 @@ export function scheduleAlerts(alerts: readonly PhaseAlert[], style: AlertStyle)
   });
 }
 
+/** Clears finished alerts from the notification tray once the user is back in the app. */
+export function dismissDeliveredAlerts(): void {
+  if (Platform.OS === 'web') return;
+  void dismissAllNotificationsAsync().catch(() => {});
+}
+
 export function cancelAlerts(): void {
-  enqueue(() => Notifications.cancelAllScheduledNotificationsAsync());
+  enqueue(() => cancelAllScheduledNotificationsAsync());
 }

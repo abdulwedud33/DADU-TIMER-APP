@@ -1,5 +1,5 @@
 {
-  "name": "dadu-timer",
+  "name": "zero",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
@@ -41,7 +41,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "node --test src/__tests__/*.test.ts",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test:browser": "node scripts/browser-test.mjs"
   },
   "private": true
 }
