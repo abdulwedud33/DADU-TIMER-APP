@@ -91,15 +91,14 @@ An iOS build needs an `ios.bundleIdentifier` in `app.json` and a paid Apple Deve
 
 ## Internal names
 
-The app was first called DADU Timer. These identifiers keep the old name on purpose: users never see them, and changing them would break signing, links or saved data.
+The app was first called DADU Timer. These identifiers keep the old name on purpose: users never see them, and changing them would break links or saved data.
 
 | Identifier | Value |
 | --- | --- |
-| Android package | `com.abduyam.dadutimer` |
 | Link scheme | `dadutimer://` |
 | Storage keys | `@dadu_timer/…` |
 
-The Android package can still be changed before the first Google Play upload, but never after it.
+The Android package is `com.abduyam.zero`. It can still be changed before the first Google Play upload, but never after it.
 
 ## Known limitations
 

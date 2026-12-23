@@ -28,7 +28,7 @@
         "USE_EXACT_ALARM",
         "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
-      "package": "com.abduyam.dadutimer",
+      "package": "com.abduyam.zero",
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
