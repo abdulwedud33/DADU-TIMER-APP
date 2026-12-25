@@ -26,7 +26,7 @@ export interface AlertStyle {
 
 /** The end of the whole timer rings for longer than the end of one repeat interval. */
 function alertSound(soundId: SoundId, isFinish: boolean): string {
-  return isFinish ? `${soundId}_long.wav` : `${soundId}.wav`;
+  return isFinish ? `${soundId}_long.mp3` : `${soundId}.mp3`;
 }
 
 function alertVibration(isFinish: boolean): number[] {
@@ -139,6 +139,11 @@ export function scheduleAlerts(alerts: readonly PhaseAlert[], style: AlertStyle)
       });
     }
   });
+}
+
+/** Resolves once pending changes are done, including any permission question. */
+export function whenAlertsSettled(): Promise<void> {
+  return queue;
 }
 
 /** Clears finished alerts from the notification tray once the user is back in the app. */

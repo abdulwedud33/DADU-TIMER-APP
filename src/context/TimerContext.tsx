@@ -10,6 +10,13 @@ import React, {
 } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import {
+  canLockApp,
+  closeApp,
+  listenForUnlockCode,
+  lockApp,
+  unlockApp,
+} from '../services/appLock';
+import {
   stopCompletionVibration,
   triggerCompletionVibration,
   triggerLightImpact,
@@ -20,6 +27,7 @@ import {
   configureNotifications,
   dismissDeliveredAlerts,
   scheduleAlerts,
+  whenAlertsSettled,
 } from '../services/notifications';
 import {
   playCompletionSound,
@@ -85,6 +93,8 @@ interface TimerContextValue {
   isHydrated: boolean;
   configuredDuration: TimerDuration;
   status: TimerStatus;
+  /** True while counting down on Android: no controls, only the volume-key code stops it. */
+  isLocked: boolean;
   remainingMs: number;
   displayDuration: TimerDuration;
   settings: TimerSettings;
@@ -125,6 +135,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const [remainingMs, setRemainingMs] = useState<number>(() => durationToMs(DEFAULT_DURATION));
   const [settings, setSettings] = useState<TimerSettings>(DEFAULT_SETTINGS);
   const [run, setRun] = useState<ActiveRun | null>(null);
+
+  const isLocked = canLockApp && status === 'running';
 
   const sessionIdRef = useRef<string | null>(null);
   const completedSessionIdRef = useRef<string | null>(null);
@@ -549,6 +561,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     (spec: SessionSpec): boolean => {
       const totalMs = spec.durationMs;
       if (totalMs <= 0) return false;
+      if (canLockApp && statusRef.current === 'running') return false;
 
       triggerMediumImpact();
       recordStopped();
@@ -724,6 +737,34 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     });
   }, [acknowledgeCompletion, persistState, recordStopped, updateRun]);
 
+  // Pin the app for as long as the countdown runs, and again whenever it returns to the front
+  useEffect(() => {
+    if (!isLocked) return;
+    const lock = () => {
+      // The first start may ask for notification permission; pinning has to wait for that
+      void whenAlertsSettled().then(() => {
+        if (statusRef.current === 'running') lockApp();
+      });
+    };
+    lock();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') lock();
+    });
+    return () => {
+      subscription.remove();
+      unlockApp();
+    };
+  }, [isLocked]);
+
+  // The one way out of a locked countdown: stop it and close the app
+  useEffect(() => {
+    if (!isLocked) return;
+    return listenForUnlockCode(() => {
+      returnToSetup();
+      void whenAlertsSettled().then(closeApp);
+    });
+  }, [isLocked, returnToSetup]);
+
   const updateSettings = useCallback(
     (patch: Partial<TimerSettings>) => {
       const next: TimerSettings = { ...settingsRef.current, ...patch };
@@ -765,6 +806,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       isHydrated,
       configuredDuration,
       status,
+      isLocked,
       remainingMs,
       displayDuration,
       settings,
@@ -789,6 +831,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
       isHydrated,
       configuredDuration,
       status,
+      isLocked,
       remainingMs,
       displayDuration,
       settings,

@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONT_FAMILY } from '../constants/theme';
 import { useHoldRepeat } from '../hooks/useHoldRepeat';

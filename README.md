@@ -8,7 +8,8 @@ Around that sit presets, one-tap recents, repeat timers with breaks, focus sessi
 
 ## Features
 
-- Fullscreen countdown from 1 second to 99:59:59, with pause, reset and restart
+- Fullscreen countdown from 1 second to 99:59:59
+- On Android, a running countdown is locked: no buttons, and the app is pinned to the screen. Volume up, up, down stops it and closes the app
 - Presets with their own sound, vibration and icon
 - One-tap recent timers and quick durations
 - Repeat timers (2 to 20 rounds) with optional breaks
@@ -25,6 +26,7 @@ Around that sit presets, one-tap recents, repeat timers with breaks, focus sessi
 - AsyncStorage for saved data
 - `expo-notifications` for alerts while the app is closed or the phone is locked
 - `expo-quick-actions` for app icon shortcuts, `expo-widgets` for the Android widget
+- A small native module, `modules/app-lock`, for app pinning and the volume keys
 
 ## Getting started
 
@@ -46,6 +48,8 @@ Press `w` for the browser, or scan the QR code with Expo Go. Shortcuts and the w
 | `src/context/LibraryContext.tsx` | Presets, history and recents |
 | `src/utils/` | Pure logic: durations, sessions, validation of saved data |
 | `src/services/` | Notifications, sound, haptics, storage, shortcuts, widget |
+| `modules/app-lock/` | Android native code: pins the app and reads the volume keys |
+| `scripts/sounds/` | Original recordings. `scripts/make-sounds.py` turns them into `assets/sounds/`. |
 | `src/services/entitlements.ts` | The one place for plan limits. Nothing is limited today. |
 | `store/` | Google Play text, images and the device test checklist |
 
@@ -56,6 +60,20 @@ A countdown is stored as the moment it will end, never as a decreasing counter.
 - **App open:** the time left is recalculated from the clock once per second. If the phone's clock is changed, the end time moves with it.
 - **App in the background or closed:** nothing runs. The correct state, including any repeats that passed, is worked out when the app opens again.
 - **Alerts while not in the app:** one system alarm is scheduled for each interval. Android and iOS deliver these, so they depend on notification permission, and some phone makers delay or block them to save battery. A clock change made while the app is closed is only corrected once the app is opened.
+
+## How the lock works
+
+While a countdown runs on Android, the app pins itself with Android's own app pinning, which blocks Home, Recents and notifications. Android shows a confirmation each time, and an app from Google Play can't skip it. Nor can the app block Android's own unpin gesture or a restart. If the app is left that way, the countdown keeps running, and the app locks again when it is opened.
+
+The volume keys don't change the volume while locked, and they only work with the screen on. iOS and the browser have no way to read them, so the normal pause and reset controls are shown there.
+
+## App size
+
+- The preview APK contains code for 64-bit ARM phones only (`eas.json`). For a very old 32-bit phone, change the value there to `armeabi-v7a`. Google Play builds contain both, and Play sends each phone only its own.
+- Emulators with an Intel processor image can't run either one. Add `x86_64` to `buildArchs` in `app.json` if you need that.
+- Code and resource shrinking are on. A new notification sound must also be added to `modules/app-lock/android/src/main/res/raw/zero_keep.xml`, or it will be removed from release builds.
+- Import icons as `@expo/vector-icons/Feather`. Importing from `@expo/vector-icons` adds every icon font.
+- Gesture Handler and Reanimated come with Expo Router but aren't used, so `package.json` leaves them out of the Android build. Remove them from that list before using drawers or gestures.
 
 ## Tests
 
@@ -80,7 +98,7 @@ npx eas-cli@latest build -p android --profile production   # signed AAB for Goog
 
 The signing key is kept in the Expo account. The production profile raises the Android version code by itself. For a new release, change `version` in `app.json`.
 
-An iOS build needs an `ios.bundleIdentifier` in `app.json` and a paid Apple Developer account. iOS has not been built or tested yet.
+An iOS build needs an `ios.bundleIdentifier` in `app.json` and a paid Apple Developer account. iOS has not been built or tested yet, and its notification sounds need a format other than MP3.
 
 ## Releasing to Google Play
 

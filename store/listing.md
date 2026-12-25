@@ -18,7 +18,7 @@ Time. Without distraction. A countdown timer with three big numbers on black.
 
 ZERO shows one thing: the time you have left. Three large white numbers on a pure black screen. No labels, no colons, no clutter.
 
-Set hours, minutes and seconds, press Start, and put your phone down. Tap the screen when you want the controls. A few seconds later they disappear again.
+Set hours, minutes and seconds, press Start, and put your phone down. The countdown stays on the screen until it ends: no pause, no reset, no wandering off. If you really must stop, press volume up twice, then volume down.
 
 START QUICKLY
 • Open the app with your last duration ready to go

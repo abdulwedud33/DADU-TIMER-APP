@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification sounds are looked up by name, so resource shrinking can't see they are used. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+  tools:keep="@raw/chime,@raw/chime_long,@raw/pulse,@raw/pulse_long,@raw/zen,@raw/zen_long,@raw/bell,@raw/bell_long,@raw/marimba,@raw/marimba_long,@raw/dawn,@raw/dawn_long" />

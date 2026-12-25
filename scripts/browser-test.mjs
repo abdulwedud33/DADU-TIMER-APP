@@ -7,7 +7,7 @@
  *
  * Set CHROME_PATH if Chrome isn't in its usual place. Screenshots go to the
  * temp folder printed at the end. Notifications, vibration, shortcuts and the
- * widget need a phone: see store/device-tests.md.
+ * widget need a phone, and H uses a stand-in for the native app lock: see store/device-tests.md.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ const CHROME =
     darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   }[process.platform] ??
   'google-chrome';
-const SCENARIOS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const SCENARIOS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const S = path.join(os.tmpdir(), 'zero-timer-tests');
 fs.mkdirSync(S, { recursive: true });
 const name = process.argv[2];
@@ -517,6 +517,62 @@ const T = {
       });
       await go('/');
     }
+  },
+  async H() {
+    const seen = { introSeen: true };
+    // Stand-in for modules/app-lock, in place before the app loads
+    await cmd('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(()=>{const calls=window.__lock=[];let on=null;window.__key=(key)=>on&&on({key});
+        const f=(n)=>async()=>{calls.push(n)};
+        const AppLock={lock:f('lock'),unlock:f('unlock'),close:f('close'),addListener:(_,l)=>{on=l;return{remove(){if(on===l)on=null}}}};
+        window.ExpoDomWebView={expoModulesProxy:{AppLock}}})()`,
+    });
+    const calls = () => ev(`window.__lock.join(' ')`);
+    const keys = async (...list) => {
+      for (const k of list) {
+        await ev(`window.__key('${k}')`);
+        await W(150);
+      }
+      await W(500);
+    };
+    await set({ settings: {}, history: [], state: idle(30) });
+    await go('/');
+    await has('Got it');
+    ok('tips explain the way out', (await text()).includes('volume up twice'), await text());
+    await shot('lock-intro');
+    await click('Got it');
+    await click('Start countdown');
+    await W(800);
+    ok('locks on start', (await calls()) === 'lock', await calls());
+    await cmd('Input.dispatchMouseEvent', { type: 'mousePressed', x: 180, y: 320, button: 'left', clickCount: 1 });
+    await cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 180, y: 320, button: 'left', clickCount: 1 });
+    await W(500);
+    let x = await text();
+    ok('a tap shows no controls', !/Pause|Reset|Setup/.test(x) && !(await has('Pause timer', 300)), x);
+    await shot('lock-running');
+    await keys('up', 'down', 'up');
+    ok('wrong code keeps running', (await get('state')).status === 'running');
+    // the page reloads here, as if a link had opened another screen
+    await go('/settings');
+    await W(1500);
+    ok('other screens lead back', (await ev('location.pathname')) === '/countdown');
+    await go('/start?last=1');
+    await W(1200);
+    x = await text();
+    ok('a shortcut does not restart it', /^00 \| 00 \| [12]/.test(x), x);
+    await W(2100);
+    await keys('up', 'up', 'down');
+    ok('code stops the countdown', (await get('state')).status === 'idle');
+    ok('code closes the app', (await calls()).includes('close'), await calls());
+    await go('/settings');
+    ok('no setting for hidden controls', !(await text()).includes('Hide Controls'));
+    await set({ settings: seen, state: idle(3) });
+    await go('/');
+    await has('Start countdown');
+    await click('Start countdown');
+    await W(3800);
+    ok('unlocks at zero', (await calls()) === 'lock unlock', await calls());
+    ok('buttons return at zero', await has('Restart countdown', 2000), await text());
   },
   async D() {
     const now = () => Date.now();

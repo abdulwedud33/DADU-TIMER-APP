@@ -2,22 +2,22 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import type { SoundId } from '../types/timer';
 
 const SOUND_ASSETS: Record<SoundId, number> = {
-  chime: require('../../assets/sounds/chime.wav'),
-  pulse: require('../../assets/sounds/pulse.wav'),
-  zen: require('../../assets/sounds/zen.wav'),
-  bell: require('../../assets/sounds/bell.wav'),
-  marimba: require('../../assets/sounds/marimba.wav'),
-  dawn: require('../../assets/sounds/dawn.wav'),
+  chime: require('../../assets/sounds/chime.mp3'),
+  pulse: require('../../assets/sounds/pulse.mp3'),
+  zen: require('../../assets/sounds/zen.mp3'),
+  bell: require('../../assets/sounds/bell.mp3'),
+  marimba: require('../../assets/sounds/marimba.mp3'),
+  dawn: require('../../assets/sounds/dawn.mp3'),
 };
 
 /** The same sounds repeated for about 12 seconds. Built by scripts/make-sounds.py. */
 const FINISH_ASSETS: Record<SoundId, number> = {
-  chime: require('../../assets/sounds/chime_long.wav'),
-  pulse: require('../../assets/sounds/pulse_long.wav'),
-  zen: require('../../assets/sounds/zen_long.wav'),
-  bell: require('../../assets/sounds/bell_long.wav'),
-  marimba: require('../../assets/sounds/marimba_long.wav'),
-  dawn: require('../../assets/sounds/dawn_long.wav'),
+  chime: require('../../assets/sounds/chime_long.mp3'),
+  pulse: require('../../assets/sounds/pulse_long.mp3'),
+  zen: require('../../assets/sounds/zen_long.mp3'),
+  bell: require('../../assets/sounds/bell_long.mp3'),
+  marimba: require('../../assets/sounds/marimba_long.mp3'),
+  dawn: require('../../assets/sounds/dawn_long.mp3'),
 };
 
 let activePlayer: AudioPlayer | null = null;

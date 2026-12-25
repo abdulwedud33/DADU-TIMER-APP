@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -38,6 +38,24 @@ function ShortcutListener() {
   return null;
 }
 
+/** Leaves room for the screen that started the countdown to open it by itself. */
+const LOCK_REDIRECT_DELAY_MS = 500;
+
+/** Brings a locked countdown back if a link or shortcut opened another screen. */
+function LockGuard() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isLocked } = useTimer();
+
+  useEffect(() => {
+    if (!isLocked || pathname === '/countdown') return;
+    const timeoutId = setTimeout(() => router.dismissTo('/countdown'), LOCK_REDIRECT_DELAY_MS);
+    return () => clearTimeout(timeoutId);
+  }, [isLocked, pathname, router]);
+
+  return null;
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
@@ -47,6 +65,7 @@ export default function RootLayout() {
             <StatusBar style="light" />
             <SplashGate />
             <ShortcutListener />
+            <LockGuard />
             <Stack
               screenOptions={{
                 headerShown: false,

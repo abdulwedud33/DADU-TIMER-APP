@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -31,6 +31,7 @@ export default function CountdownScreen() {
   const { height } = useWindowDimensions();
   const {
     status,
+    isLocked,
     displayDuration,
     pauseTimer,
     resumeTimer,
@@ -55,7 +56,7 @@ export default function CountdownScreen() {
   const isRunning = status === 'running';
   const isPaused = status === 'paused';
   const isCompleted = status === 'completed';
-  const controlsVisible = isPaused || (isRunning && revealed);
+  const controlsVisible = isPaused || (isRunning && revealed && !isLocked);
 
   useEffect(() => {
     Animated.timing(controlsOpacity, {
@@ -89,6 +90,7 @@ export default function CountdownScreen() {
   // Android hardware back button handling
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isLocked) return true;
       if (confirmResetVisible) {
         setConfirmResetVisible(false);
         return true;
@@ -105,12 +107,14 @@ export default function CountdownScreen() {
     return () => subscription.remove();
   }, [
     confirmResetVisible,
+    isLocked,
     isRunning,
     controlsVisible,
     handleBackToSetup,
   ]);
 
   const handleScreenPress = () => {
+    if (isLocked) return;
     if (isCompleted) {
       // Tapping anywhere immediately silences completion audio & vibration
       acknowledgeCompletion();
@@ -196,7 +200,9 @@ export default function CountdownScreen() {
         accessibilityLabel={
           isCompleted
             ? 'Silence completion alert'
-            : isRunning
+            : isLocked
+              ? 'Countdown. To stop, press volume up twice, then volume down'
+              : isRunning
               ? controlsVisible
                 ? 'Hide timer controls'
                 : 'Show timer controls'
@@ -244,7 +250,7 @@ export default function CountdownScreen() {
       ) : null}
 
       {/* Running / Paused overlay controls (never shift or obstruct numbers) */}
-      {(isRunning || isPaused) && !confirmResetVisible ? (
+      {((isRunning && !isLocked) || isPaused) && !confirmResetVisible ? (
         <Animated.View
           pointerEvents={controlsVisible ? 'box-none' : 'none'}
           accessibilityElementsHidden={!controlsVisible}

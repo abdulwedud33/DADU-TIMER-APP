@@ -1,14 +1,25 @@
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { StyleSheet, Text, View } from 'react-native';
 import { COLORS } from '../constants/theme';
+import { canLockApp } from '../services/appLock';
 import { Brand } from './Brand';
 import { Button, styles as ui } from './ui';
 
 const TIPS = [
   { icon: 'plus', text: 'Set hours, minutes and seconds with − and +. Hold to go faster.' },
   { icon: 'play', text: 'Press Start, or pick a preset.' },
-  { icon: 'smartphone', text: 'Tap the screen during a countdown to show the controls.' },
-  { icon: 'pause', text: 'Pause and resume from there.' },
+  ...(canLockApp
+    ? ([
+        { icon: 'lock', text: 'The phone then stays on the countdown until it ends.' },
+        {
+          icon: 'volume-2',
+          text: 'To stop early, press volume up twice, then volume down. The app closes.',
+        },
+      ] as const)
+    : ([
+        { icon: 'smartphone', text: 'Tap the screen during a countdown to show the controls.' },
+        { icon: 'pause', text: 'Pause and resume from there.' },
+      ] as const)),
 ] as const;
 
 /** Shown once, on first use. Can be reopened from Settings. */

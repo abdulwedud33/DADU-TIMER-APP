@@ -15,6 +15,7 @@ import { DurationPicker } from '../src/components/DurationPicker';
 import { Button, Choice, MonoSwitch, Screen } from '../src/components/ui';
 import { COLORS, FONT_FAMILY } from '../src/constants/theme';
 import { useTimer } from '../src/context/TimerContext';
+import { canLockApp } from '../src/services/appLock';
 import { triggerSelectionHaptic } from '../src/services/haptics';
 import { getNotificationsAllowed } from '../src/services/notifications';
 import { stopSound } from '../src/services/sound';
@@ -188,20 +189,24 @@ export default function SettingsScreen() {
 
         <View style={styles.divider} />
 
-        {/* Auto-hide controls */}
-        <View style={styles.row}>
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>Hide Controls</Text>
-            <Text style={styles.rowHint}>Show only the numbers after a few seconds</Text>
-          </View>
-          <MonoSwitch
-            label="Hide Controls"
-            value={settings.autoHideControls}
-            onChange={(v) => handleToggle('autoHideControls', v)}
-          />
-        </View>
+        {/* Auto-hide controls. A locked countdown never shows any. */}
+        {canLockApp ? null : (
+          <>
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>Hide Controls</Text>
+                <Text style={styles.rowHint}>Show only the numbers after a few seconds</Text>
+              </View>
+              <MonoSwitch
+                label="Hide Controls"
+                value={settings.autoHideControls}
+                onChange={(v) => handleToggle('autoHideControls', v)}
+              />
+            </View>
 
-        <View style={styles.divider} />
+            <View style={styles.divider} />
+          </>
+        )}
 
         {/* Countdown appearance */}
         <View style={styles.group}>
